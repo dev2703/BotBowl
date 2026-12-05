@@ -83,8 +83,8 @@ uv run antioch service ports --serve
 | **Grip** (hold) | Clutch: the gripper follows your hand. Release it to move your hand without moving the arm. |
 | **Trigger** | Close the gripper while pulled. |
 | **B** | Discard this attempt and reset the scene. With `--export_failed` it is saved to `<name>_failed.hdf5`. |
-| **Thumbstick** | Move yourself through the scene, relative to where you look. Click it to return to the starting spot. |
-| **Other thumbstick** | Left and right turn you. Forward and back raise and lower you. |
+| **Thumbstick** | Move yourself through the scene, relative to where you look. Click to recenter, or open the latest failure when recovery is enabled and the recorder is idle. |
+| **Other thumbstick** | Left and right turn you. Forward and back raise and lower you. Click to recenter. |
 
 The gripper moves the way your hand moves in the scene you see, whichever way you face. Wrist rotation maps one-to-one. The thumbsticks are ignored while the grip is held. With `--no_scene`, or when the scene could not be exported, the headset shows only the status panel: watch the Mission Control stream through passthrough and face that screen when you squeeze. Pushing your hand toward the screen then moves the gripper away from the camera, right moves it right, and up moves it up. A demo ends and saves automatically when the task's success condition holds for `--num_success_steps` steps. The controller buzzes on start, pause, success and reset.
 
@@ -131,6 +131,25 @@ What to expect:
 - You start at the streamed camera's position, looking the way it looks. Sit or stand so that is comfortable, then adjust with the thumbsticks.
 - The page shows the same scene in a preview you can orbit with the mouse, so you can check it from any browser before putting the headset on.
 - If the export fails, the recorder prints a warning and carries on without the 3D view.
+
+## Rewind a failure and record a correction
+
+Start the Quest recorder with recovery enabled and connect through the same Quest port. If the headset has no 3D scene, keep the Mission Control stream visible through passthrough.
+
+```bash
+uv run antioch service exec --stream -- python src/teleop/record_quest.py \
+    --task Isaac-Stack-Cube-Franka-IK-Rel-v0 \
+    --dataset_file datasets/quest/franka_stack.hdf5 --episode_recovery
+```
+
+1. Press **A** to record. A task termination, such as a cube falling, saves the failed attempt and opens review about one simulated second before the failure. Press **B** during an attempt to mark a failure yourself.
+2. Tilt the **thumbstick left or right** to select a restart point. The display shows the selected frame and its elapsed time. Use **up or down** to switch between failures. Watch the restored scene in the headset or in Mission Control. While the recorder is idle, click the stick to reopen the latest failure. Outside XR, drag the timeline or enter a frame number.
+3. Press **A**, or click **Restart & rerecord here** on the page, to restart at the selected frame. With a tracked Quest controller, recording starts immediately. If tracking is unavailable, press **A** after it returns. Release and re-grip to clutch, and match the trigger to the displayed gripper state before changing it. Press **B** in review to exit without restarting.
+4. Finish the task. A successful correction saves to the regular demonstration dataset. The original attempt stays in `<dataset>_failed.hdf5`. Download `<dataset>.corrections.jsonl` alongside the datasets to link each completed correction to its source episode and frame. Frame 0 is the initial scene, and frame N is the scene after N actions.
+
+Pass `--recovery_source datasets/quest/earlier_failed.hdf5` to open a previous recording from the same task. It also enables recovery. Keep the original dataset with the correction files so the source filenames in the lineage file remain resolvable.
+
+Recovery restores the recorded articulation and rigid-body positions and velocities. Isaac Lab starts a fresh episode at the checkpoint, so task counters and contact history start fresh. Task terminations and operator marks are the failure signals for this workflow.
 
 ## Performance
 

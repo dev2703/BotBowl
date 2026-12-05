@@ -69,9 +69,12 @@ class QuestDevice(DeviceBase):
         self._callbacks: dict[str, Callable[[], None]] = {}
         self._prev_buttons: dict[str, bool] = {}
         self._gripper_closed = False
+        self._match_trigger = False
+        self._release_grip = False
         self._running = cfg.teleoperation_active_default
         self._connected = False
         self._immersive = False
+        self.tracked = False
         # Without a measured pose, pretend the arm reached the last target exactly.
         self._virtual_ee = (np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0]))
 
@@ -106,7 +109,20 @@ class QuestDevice(DeviceBase):
 
         self._mapper.reset()
         self._gripper_closed = False
+        self._match_trigger = False
+        self._release_grip = False
         self._virtual_ee = (np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0]))
+
+    def prepare_takeover(self, gripper_closed: bool) -> None:
+        """Hold the recorded grip state until the operator matches it with the trigger."""
+        self.reset()
+        self._gripper_closed = gripper_closed
+        self._match_trigger = True
+        self._release_grip = True
+
+    @property
+    def gripper_closed(self) -> bool:
+        return self._gripper_closed
 
     def add_callback(self, key: str, func: Callable[[], None]) -> None:
         """
@@ -143,9 +159,10 @@ class QuestDevice(DeviceBase):
             "engaged": self._mapper.engaged,
             "gripper": "closed" if self._gripper_closed else "open",
             "immersive": self._immersive,
+            "match_trigger": self._match_trigger,
         }
 
-    def advance(self) -> torch.Tensor:
+    def advance(self, *, allow_buttons: bool = True) -> torch.Tensor:
         """
         Read the latest controller state and return the 7-element IK-Rel command.
 
@@ -174,20 +191,33 @@ class QuestDevice(DeviceBase):
             buttons = {k: bool(v) for k, v in (state.get("buttons") or {}).items()}
 
         self._immersive = scene_yaw is not None
-        self._handle_buttons(buttons)
+        self.tracked = ctrl_pos is not None
+        self._handle_buttons(buttons, allow_buttons)
 
         # Hysteresis keeps a half-pulled trigger from chattering the gripper.
-        if self._connected:
+        if self.tracked or (self._connected and not self._match_trigger):
             if trigger > self.cfg.gripper_close_threshold:
-                self._gripper_closed = True
+                desired_gripper = True
             elif trigger < self.cfg.gripper_open_threshold:
-                self._gripper_closed = False
+                desired_gripper = False
+            else:
+                desired_gripper = self._gripper_closed
+            if self._match_trigger:
+                matched = (
+                    self._gripper_closed and trigger > self.cfg.gripper_close_threshold
+                ) or (not self._gripper_closed and trigger < self.cfg.gripper_open_threshold)
+                if self._running and matched:
+                    self._match_trigger = False
+            else:
+                self._gripper_closed = desired_gripper
+        if self.tracked and squeeze <= 0.5:
+            self._release_grip = False
 
         if self._ee_pose_fn is not None:
             ee_pos, ee_quat = self._ee_pose_fn()
         else:
             ee_pos, ee_quat = self._virtual_ee
-        engaged = self._running and squeeze > 0.5
+        engaged = self._running and not self._release_grip and squeeze > 0.5
         dpos, drot = self._mapper.update(engaged, ctrl_pos, ctrl_quat, head_quat, ee_pos, ee_quat, scene_yaw)
         if self._ee_pose_fn is None:
             self._virtual_ee = (self._mapper.target_pos.copy(), mat_to_quat(self._mapper.target_rot))
@@ -196,9 +226,11 @@ class QuestDevice(DeviceBase):
         gripper = -1.0 if self._gripper_closed else 1.0
         return torch.tensor([*command, gripper], dtype=torch.float32, device=self.cfg.sim_device)
 
-    def _handle_buttons(self, buttons: dict[str, bool]) -> None:
+    def _handle_buttons(self, buttons: dict[str, bool], allow_buttons: bool) -> None:
         pressed = {k for k, down in buttons.items() if down and not self._prev_buttons.get(k, False)}
         self._prev_buttons = buttons
+        if not allow_buttons:
+            return
         if "a" in pressed:
             self._running = not self._running
             # Re-anchor so resuming never jumps toward a target set while paused.

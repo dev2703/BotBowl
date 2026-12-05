@@ -14,11 +14,21 @@
   table { border-collapse: collapse; margin-top: 12px; }
   td { padding: 2px 14px 2px 0; vertical-align: top; }
   code { background: #23272e; padding: 1px 5px; border-radius: 4px; }
+  main { max-width: 960px; }
   #view { display: block; width: 100%; max-width: 960px; aspect-ratio: 16 / 9; margin: 12px 0; border-radius: 8px;
           background: #0f1217; touch-action: none; cursor: grab; }
+  #view[hidden] { display: none; }
+  #recovery { max-width: 680px; box-sizing: border-box; margin: 20px 0; padding: 16px; border: 1px solid #394650; border-radius: 12px; background: #191e24; }
+  #recovery h2 { margin: 0 0 8px; font-size: 19px; }
+  #recovery button, select { font: inherit; }
+  select { width: 100%; padding: 8px; background: #111418; color: inherit; border: 1px solid #566370; border-radius: 4px; }
+  input[type=range] { display: block; width: 100%; margin: 10px 0; accent-color: #ffd166; }
+  input[type=number] { width: 7ch; padding: 5px; font: inherit; background: #111418; color: inherit; border: 1px solid #566370; border-radius: 4px; }
+  :focus-visible { outline: 2px solid #ffd166; outline-offset: 3px; }
 </style>
 </head>
 <body>
+<main>
 <h1>BotBowl Quest teleop</h1>
 <div class="row">Server: <span id="link" class="bad">connecting…</span> <span id="rtt" class="dim"></span></div>
 <div class="row">Sim: <span id="sim" class="dim">no status yet</span></div>
@@ -29,18 +39,39 @@
 </div>
 <div class="row dim" id="xrnote"></div>
 <canvas id="view" hidden></canvas>
+<section id="recovery" hidden aria-labelledby="recovery-title">
+  <h2 id="recovery-title">Episode recovery</h2>
+  <p id="recovery-state" role="status"></p>
+  <label for="episodes">Failed episode</label>
+  <select id="episodes"></select>
+  <button id="review">Review episode</button>
+  <div id="timeline" hidden>
+    <label for="frame">Choose where to restart</label>
+    <input id="frame" type="range" min="0" max="0" value="0" aria-describedby="frame-label">
+    <label for="frame-number">Frame</label>
+    <input id="frame-number" type="number" min="0" max="0" step="1" value="0">
+    <output id="frame-label" for="frame frame-number"></output>
+    <div class="row">
+      <button id="takeover">Restart &amp; rerecord here</button>
+      <button id="close-review">Exit review</button>
+    </div>
+  </div>
+  <p id="recovery-error" class="bad" role="alert" hidden></p>
+</section>
 <table>
   <tr><td><b>Grip (hold)</b></td><td>arm follows your hand; release to reposition your hand</td></tr>
   <tr><td><b>Trigger</b></td><td>close the gripper while pulled</td></tr>
   <tr><td><b>A</b></td><td>start / pause recording</td></tr>
-  <tr><td><b>B</b></td><td>discard this attempt and reset the scene</td></tr>
-  <tr><td><b>Thumbstick</b></td><td>move yourself through the scene; click it to return to the starting spot</td></tr>
-  <tr><td><b>Other thumbstick</b></td><td>left / right turns, forward / back raises and lowers you</td></tr>
+  <tr><td><b>B</b></td><td id="reset-control">discard this attempt and reset the scene</td></tr>
+  <tr><td><b>Thumbstick</b></td><td>move through the scene; click to recenter when the stick is available</td></tr>
+  <tr><td><b>Other thumbstick</b></td><td>turn or change height; click to recenter</td></tr>
+  <tr id="review-control" hidden><td><b>Episode review</b></td><td>click the thumbstick while idle to open the latest failure. Move left or right to scrub and up or down to switch episodes. A restarts recording at the selected frame. B exits review.</td></tr>
 </table>
 <p class="dim">Both buttons put you inside the simulated scene at full size: <b>Enter passthrough</b> draws it in your
 room, <b>Enter VR</b> on a dark floor. The gripper moves the way your hand moves, whichever way you face. The preview
 above shows the same scene here; drag to orbit, scroll to zoom. Without a 3D scene from the server, face the screen
 showing the Mission Control stream when you squeeze. Use <code>?hand=left</code> for the left controller.</p>
+</main>
 
 <script>
 "use strict";
@@ -53,12 +84,18 @@ const $ = (id) => document.getElementById(id);
 
 // ------------------------------------------------------------------ WebSocket link
 let ws = null, rttMs = null, lastStatus = null, statusDirty = true;
+let pendingFrame = null, episodeOptions = "";
 function connect() {
   ws = new WebSocket(WS_URL);
   ws.binaryType = "arraybuffer";
   ws.onopen = () => { $("link").textContent = "connected"; $("link").className = "ok"; statusDirty = true; };
   ws.onclose = () => {
     $("link").textContent = "disconnected, retrying…"; $("link").className = "bad"; rttMs = null; statusDirty = true;
+    $("rtt").textContent = "";
+    lastStatus = null;
+    pendingFrame = null;
+    $("sim").textContent = "waiting for simulator";
+    updateRecovery(null);
     setTimeout(connect, 1000);
   };
   ws.onerror = () => ws.close();
@@ -73,16 +110,96 @@ function send(obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.st
 setInterval(() => send({ type: "ping", t: performance.now() }), 1000);
 
 function onStatus(s) {
+  if (s.recovery?.review !== lastStatus?.recovery?.review || s.recovery?.frame === pendingFrame || s.recovery?.error) {
+    pendingFrame = null;
+  }
   lastStatus = s; statusDirty = true;
-  $("sim").textContent = `${s.running ? "RECORDING" : "paused"} · ok ${s.ok}${s.goal ? "/" + s.goal : ""} · failed ${s.failed ?? 0}` +
+  const mode = s.recovery?.mode;
+  const label = mode === "review" ? "reviewing failure" : s.running ? "RECORDING" : "paused";
+  $("sim").textContent = `${label} · ok ${s.ok}${s.goal ? "/" + s.goal : ""} · failed ${s.failed ?? 0}` +
     ` · ${s.steps_per_s ?? 0} steps/s${s.note ? " · " + s.note : ""}`;
   $("sim").className = s.running ? "ok" : "dim";
+  updateRecovery(s);
   if (s.event) buzz(s.event);
 }
 
+function selectedEpisode(recovery) {
+  return recovery?.episodes.find((episode) => episode.id === recovery.episode);
+}
+
+function issue(command, fields) { send({ type: "recovery", command, ...fields }); }
+
+function seek(frame) {
+  const recovery = lastStatus?.recovery;
+  if (recovery?.mode !== "review" || frame === (pendingFrame ?? recovery.frame)) return;
+  pendingFrame = frame;
+  issue("seek", { review: recovery.review, frame });
+  updateRecovery(lastStatus);
+  statusDirty = true;
+}
+
+function reviewAction(command) {
+  const recovery = lastStatus?.recovery;
+  if (recovery?.mode !== "review") return;
+  if (command === "takeover" && pendingFrame !== null) return;
+  issue(command, { review: recovery.review, frame: recovery.frame });
+}
+
+function updateRecovery(status) {
+  const recovery = status?.recovery;
+  $("recovery").hidden = !recovery;
+  $("review-control").hidden = !recovery;
+  $("reset-control").textContent = recovery ? "mark this attempt as failed and review it" : "discard this attempt and reset the scene";
+  if (!recovery) return;
+
+  const select = $("episodes");
+  const options = JSON.stringify(recovery.episodes);
+  if (options !== episodeOptions) {
+    const previous = select.value;
+    select.replaceChildren(...recovery.episodes.map((episode) => new Option(`${episode.id} · ${episode.reason}`, episode.id)));
+    if (recovery.episodes.some((episode) => episode.id === previous)) select.value = previous;
+    episodeOptions = options;
+  }
+  const episode = selectedEpisode(recovery);
+  const reviewing = recovery.mode === "review" && !!episode;
+  const correcting = recovery.mode === "correction";
+  if (reviewing && $("timeline").hidden) select.value = episode.id;
+  select.disabled = !recovery.episodes.length || status.running || status.has_actions || correcting;
+  $("review").disabled = select.disabled;
+  $("timeline").hidden = !reviewing;
+  $("recovery-error").hidden = !recovery.error;
+  $("recovery-error").textContent = recovery.error ?? "";
+  const restartTime = episode && recovery.frame != null ? `frame ${recovery.frame} (${(recovery.frame * episode.step_dt).toFixed(2)} s)` : "the selected frame";
+  $("recovery-state").textContent = reviewing ? `${episode.reason}. Watch the restored scene in the 3D view or Mission Control.`
+    : correcting ? status.running ? `Rerecording from ${restartTime}.`
+      : `Restart point set at ${restartTime}. Press A with the Quest controller to record.`
+    : recovery.saved ? `${recovery.saved} successful correction${recovery.saved === 1 ? "" : "s"} saved.`
+    : recovery.episodes.length ? "Select an episode to review." : "Waiting for a task failure or an attempt marked with B.";
+  if (reviewing) {
+    const frame = pendingFrame ?? recovery.frame;
+    $("frame").max = episode.steps;
+    $("frame").value = frame;
+    $("frame-number").max = episode.steps;
+    if (document.activeElement !== $("frame-number")) $("frame-number").value = frame;
+    $("frame-label").textContent = `${(frame * episode.step_dt).toFixed(2)} s · Frame ${frame} of ${episode.steps}` +
+      (pendingFrame !== null ? " · Loading…" : "");
+    $("takeover").disabled = pendingFrame !== null;
+  }
+}
+
+$("review").onclick = () => issue("open", { episode: $("episodes").value });
+$("frame").oninput = (event) => seek(event.target.valueAsNumber);
+$("frame-number").onchange = ({ target }) => {
+  if (target.validity.valid && Number.isInteger(target.valueAsNumber)) seek(target.valueAsNumber);
+  target.value = pendingFrame ?? lastStatus?.recovery?.frame ?? 0;
+};
+$("frame-number").onkeydown = ({ key, target }) => { if (key === "Enter") target.blur(); };
+$("takeover").onclick = () => reviewAction("takeover");
+$("close-review").onclick = () => reviewAction("exit");
+
 // ------------------------------------------------------------------ haptics
 let activeSource = null;
-const PULSES = { started: [0.6, 80], paused: [0.4, 60], success: [1.0, 300], reset: [0.5, 120] };
+const PULSES = { started: [0.6, 80], paused: [0.4, 60], success: [1.0, 300], reset: [0.5, 120], failure: [0.8, 200], tracking_lost: [0.5, 180] };
 function buzz(event) {
   const pulse = PULSES[event];
   const actuator = activeSource && activeSource.gamepad && activeSource.gamepad.hapticActuators && activeSource.gamepad.hapticActuators[0];
@@ -98,14 +215,34 @@ function drawHud() {
   c.fillStyle = "rgba(10,12,16,0.72)"; c.fillRect(0, 0, hud.width, hud.height);
   c.font = "bold 44px system-ui, sans-serif";
   const linked = ws && ws.readyState === WebSocket.OPEN;
+  const recovery = s.recovery, episode = selectedEpisode(recovery);
+  if (linked && recovery?.mode === "review" && episode) {
+    const frame = pendingFrame ?? recovery.frame;
+    c.fillStyle = "#ffd166";
+    c.fillText("REVIEW FAILURE", 24, 52);
+    c.font = "28px system-ui, sans-serif";
+    c.fillStyle = "#e8e8e8";
+    c.fillText(`${episode.id} · ${episode.reason}`, 24, 89, 592);
+    c.fillStyle = "#515861"; c.fillRect(24, 105, 592, 12);
+    c.fillStyle = "#ffd166"; c.fillRect(24, 105, 592 * frame / episode.steps, 12);
+    c.fillStyle = "#e8e8e8";
+    const frameLabel = `${(frame * episode.step_dt).toFixed(2)} s   Frame ${frame} / ${episode.steps}`;
+    c.fillText(pendingFrame === null ? frameLabel : `${frameLabel} · Loading…`, 24, 151, 592);
+    c.fillText("Stick ← →  scrub    ↑ ↓  switch episode", 24, 194, 592);
+    c.fillText(recovery.error || "A  Restart & rerecord    B  Exit review", 24, 231, 592);
+    return;
+  }
   if (!linked) { c.fillStyle = "#ff6b6b"; c.fillText("NO SERVER", 24, 60); }
-  else if (s.running) { c.fillStyle = "#ff5252"; c.fillText("● REC", 24, 60); }
+  else if (s.running) { c.fillStyle = "#ff5252"; c.fillText(recovery?.mode === "correction" ? `● REC FROM FRAME ${recovery.frame}` : "● REC", 24, 60, 592); }
+  else if (recovery?.mode === "correction") { c.fillStyle = "#ffd166"; c.fillText("RESTART READY · press A", 24, 60, 592); }
   else { c.fillStyle = "#ffd166"; c.fillText("PAUSED · press A", 24, 60); }
   c.font = "34px system-ui, sans-serif"; c.fillStyle = "#e8e8e8";
   c.fillText(`ok ${s.ok ?? 0}${s.goal ? " / " + s.goal : ""}   failed ${s.failed ?? 0}`, 24, 120);
   c.fillText(`${s.engaged ? "FOLLOWING" : "holding"}   gripper ${s.gripper ?? "?"}`, 24, 172);
   c.fillStyle = "#9aa0a6";
-  c.fillText(`rtt ${rttMs == null ? "–" : rttMs.toFixed(0) + " ms"}   ${s.rate_hz ?? 0}/s in   ${s.steps_per_s ?? 0} steps/s`, 24, 224);
+  const hint = recovery?.error || (recovery?.mode === "correction" && s.match_trigger ? `Match trigger to ${s.gripper} gripper` : "") ||
+    (!s.running && !s.has_actions && recovery?.mode === "idle" && recovery.episodes.length ? "Click stick to review latest failure" : "");
+  c.fillText(hint || `rtt ${rttMs == null ? "–" : rttMs.toFixed(0) + " ms"}   ${s.rate_hz ?? 0}/s in   ${s.steps_per_s ?? 0} steps/s`, 24, 224, 592);
 }
 
 // ------------------------------------------------------------------ matrices (column-major 4x4, column vectors)
@@ -434,7 +571,9 @@ async function enterXr(mode) {
   catch { refSpace = await session.requestReferenceSpace("local"); }
   const vr = mode !== "immersive-ar";
   const clear = vr ? [0.06, 0.07, 0.09, 1] : [0, 0, 0, 0];
-  let lastSend = 0, lastTime = 0, stickWasDown = false;
+  let lastSend = 0, lastTime = 0, lastSeek = 0, verticalHeld = false;
+  let previous = { a: false, b: false, stick: false, otherStick: false };
+  const consumed = { a: false, b: false };
   xrSession = session; placed = false;
   session.addEventListener("end", () => { activeSource = null; xrSession = null; });
 
@@ -449,31 +588,64 @@ async function enterXr(mode) {
       if (!source.gamepad) continue;
       if (source.handedness === HAND) activeSource = source; else otherSource = source;
     }
-    const g = activeSource && activeSource.gamepad, og = otherSource && otherSource.gamepad;
-    const btn = (i) => !!(g && g.buttons[i] && g.buttons[i].pressed);
-    const squeeze = g && g.buttons[1] ? g.buttons[1].value : 0;
+    const gamepad = activeSource?.gamepad, otherGamepad = otherSource?.gamepad;
+    const btn = (index) => !!gamepad?.buttons[index]?.pressed;
+    const buttons = { a: btn(4), b: btn(5), stick: btn(3), otherStick: !!otherGamepad?.buttons[3]?.pressed };
+    const squeeze = gamepad?.buttons[1]?.value ?? 0;
     const head = poseOf(viewer);
     const grip = activeSource && activeSource.gripSpace ? frame.getPose(activeSource.gripSpace, refSpace) : null;
+    const x = gamepad?.axes[2] ?? 0, y = gamepad?.axes[3] ?? 0;
+    const recovery = lastStatus?.recovery;
+    const episode = selectedEpisode(recovery);
+    const reviewing = recovery?.mode === "review";
+    const latestFailure = recovery?.mode === "idle" && !lastStatus.running && !lastStatus.has_actions
+      ? recovery.episodes[0] : null;
+    const openLatest = latestFailure && buttons.stick && !previous.stick;
+    if (reviewing && episode) {
+      consumed.a ||= buttons.a;
+      consumed.b ||= buttons.b;
+      if (buttons.b && !previous.b) reviewAction("exit");
+      else if (buttons.a && !previous.a) reviewAction("takeover");
+      else if (Math.abs(y) > 0.7 && Math.abs(y) > Math.abs(x)) {
+        if (!verticalHeld) {
+          const other = recovery.episodes[recovery.episodes.indexOf(episode) + Math.sign(y)];
+          if (other) issue("open", { episode: other.id });
+        }
+        verticalHeld = true;
+      } else if (Math.abs(x) > 0.45 && time - lastSeek > 150 && pendingFrame === null) {
+        const stride = Math.abs(x) > 0.85 ? Math.max(1, Math.round(0.35 / episode.step_dt)) : 1;
+        seek(Math.max(0, Math.min(episode.steps, recovery.frame + Math.sign(x) * stride)));
+        lastSeek = time;
+      }
+      if (Math.abs(y) < 0.35) verticalHeld = false;
+    } else {
+      verticalHeld = false;
+      if (openLatest) issue("open", { episode: latestFailure.id });
+    }
 
-    // Place the scene on the first tracked frame; a thumbstick click puts it back there.
     if (head && sceneReady()) {
-      const stickDown = btn(3) || !!(og && og.buttons[3] && og.buttons[3].pressed);
-      if (!placed || (stickDown && !stickWasDown && squeeze <= 0.5)) placeScene(head);
-      stickWasDown = stickDown;
-      // Not while the clutch is held: the hand-to-gripper mapping was fixed when it engaged.
-      if (squeeze <= 0.5) locomote(dt, head, g ? [g.axes[2], g.axes[3]] : [0, 0], og ? [og.axes[2], og.axes[3]] : [0, 0]);
+      const recenter = (buttons.otherStick && !previous.otherStick) ||
+        (!reviewing && !openLatest && buttons.stick && !previous.stick);
+      if (!placed || (recenter && squeeze <= 0.5)) placeScene(head);
+      // Keep placement steady while clutched. During review the active stick controls the timeline.
+      if (squeeze <= 0.5) {
+        locomote(dt, head, reviewing ? [0, 0] : [x, y], [otherGamepad?.axes[2] ?? 0, otherGamepad?.axes[3] ?? 0]);
+      }
     }
     const immersed = placed && sceneReady();
 
+    if (!buttons.a) consumed.a = false;
+    if (!buttons.b) consumed.b = false;
+    previous = buttons;
     if (time - lastSend >= SEND_PERIOD_MS) {
       lastSend = time;
       send({
         type: "state", t: performance.now(), hand: HAND,
         ctrl: poseOf(grip),
-        head: head,
-        trigger: g && g.buttons[0] ? g.buttons[0].value : 0,
-        squeeze: squeeze,
-        buttons: { a: btn(4), b: btn(5), stick: btn(3) },
+        head,
+        trigger: gamepad?.buttons[0]?.value ?? 0,
+        squeeze,
+        buttons: { a: buttons.a && !consumed.a, b: buttons.b && !consumed.b, stick: buttons.stick },
         scene_yaw: immersed ? place.yaw : null,
       });
     }
