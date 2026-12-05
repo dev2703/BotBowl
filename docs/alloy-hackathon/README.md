@@ -10,8 +10,6 @@ Start with a clean pick, an empty grasp, and a pick that lifts then slips, when 
 
 ## Record once for replay and training
 
-Propose one MCAP per episode. Use a shared time base and preserve the identifiers from the training dataset. [Alloy recording guidance](https://docs.usealloy.ai/docs/get-started/getting-good-results)
-
 | Record | Why it matters |
 | --- | --- |
 | Episode ID, source frame index, capture timestamp | Join a replay finding to the exact observation and action in the dataset. |
