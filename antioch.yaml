@@ -21,7 +21,15 @@ services:
     sync:
       - source: .
         target: /workspace/project
-    # ports:
+    ports:
+      # Quest teleop: src/teleop/record_quest.py serves the WebXR page and its
+      # WebSocket here. Forward it to the headset's network with
+      # `antioch service ports --bind sim.quest=0.0.0.0:8765` then `--serve`.
+      - name: quest
+        port: 8765
+        protocol: tcp
+        direction: client-to-service
+    # Another route looks like:
     #   - name: viewer
     #     port: 8080
     #     direction: client-to-service

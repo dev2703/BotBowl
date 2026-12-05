@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BotBowl Quest teleop</title>
+<style>
+  body { font: 16px/1.45 system-ui, sans-serif; margin: 0; padding: 24px; background: #111418; color: #e8e8e8; }
+  h1 { font-size: 22px; margin: 0 0 12px; }
+  .row { margin: 8px 0; }
+  .ok { color: #6fdc8c; } .bad { color: #ff6b6b; } .dim { color: #9aa0a6; }
+  button { font-size: 18px; padding: 12px 20px; margin: 8px 8px 8px 0; border-radius: 8px; border: 0; background: #2f6fed; color: white; }
+  button:disabled { background: #444; color: #999; }
+  table { border-collapse: collapse; margin-top: 12px; }
+  td { padding: 2px 14px 2px 0; vertical-align: top; }
+  code { background: #23272e; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>BotBowl Quest teleop</h1>
+<div class="row">Server: <span id="link" class="bad">connecting…</span> <span id="rtt" class="dim"></span></div>
+<div class="row">Sim: <span id="sim" class="dim">no status yet</span></div>
+<div class="row">
+  <button id="ar" disabled>Enter passthrough</button>
+  <button id="vr" disabled>Enter VR</button>
+</div>
+<div class="row dim" id="xrnote"></div>
+<table>
+  <tr><td><b>Grip (hold)</b></td><td>arm follows your hand; release to reposition your hand</td></tr>
+  <tr><td><b>Trigger</b></td><td>close the gripper while pulled</td></tr>
+  <tr><td><b>A</b></td><td>start / pause recording</td></tr>
+  <tr><td><b>B</b></td><td>discard this attempt and reset the scene</td></tr>
+</table>
+<p class="dim">Face the screen showing the Mission Control stream when you squeeze: pushing your hand toward it moves the
+gripper away from the camera. Use <code>?hand=left</code> for the left controller.</p>
+
+<script>
+"use strict";
+const params = new URLSearchParams(location.search);
+const HAND = params.get("hand") === "left" ? "left" : "right";
+const WS_URL = `${location.protocol === "https:" ? "wss" : "ws"}://${params.get("server") || location.host}/ws`;
+const SEND_PERIOD_MS = 1000 / 60;
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------------ WebSocket link
+let ws = null, rttMs = null, lastStatus = null, statusDirty = true;
+function connect() {
+  ws = new WebSocket(WS_URL);
+  ws.onopen = () => { $("link").textContent = "connected"; $("link").className = "ok"; statusDirty = true; };
+  ws.onclose = () => {
+    $("link").textContent = "disconnected, retrying…"; $("link").className = "bad"; rttMs = null; statusDirty = true;
+    setTimeout(connect, 1000);
+  };
+  ws.onerror = () => ws.close();
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.type === "pong") { rttMs = performance.now() - msg.t; $("rtt").textContent = `rtt ${rttMs.toFixed(0)} ms`; statusDirty = true; }
+    else if (msg.type === "status") { onStatus(msg); }
+  };
+}
+function send(obj) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj)); }
+setInterval(() => send({ type: "ping", t: performance.now() }), 1000);
+connect();
+
+function onStatus(s) {
+  lastStatus = s; statusDirty = true;
+  $("sim").textContent = `${s.running ? "RECORDING" : "paused"} · ok ${s.ok}${s.goal ? "/" + s.goal : ""} · failed ${s.failed ?? 0}` +
+    ` · ${s.steps_per_s ?? 0} steps/s${s.note ? " · " + s.note : ""}`;
+  $("sim").className = s.running ? "ok" : "dim";
+  if (s.event) buzz(s.event);
+}
+
+// ------------------------------------------------------------------ haptics
+let activeSource = null;
+const PULSES = { started: [0.6, 80], paused: [0.4, 60], success: [1.0, 300], reset: [0.5, 120] };
+function buzz(event) {
+  const pulse = PULSES[event];
+  const actuator = activeSource && activeSource.gamepad && activeSource.gamepad.hapticActuators && activeSource.gamepad.hapticActuators[0];
+  if (pulse && actuator && actuator.pulse) actuator.pulse(pulse[0], pulse[1]);
+}
+
+// ------------------------------------------------------------------ head-locked status panel
+const hud = document.createElement("canvas");
+hud.width = 640; hud.height = 256;
+function drawHud() {
+  const c = hud.getContext("2d"), s = lastStatus || {};
+  c.clearRect(0, 0, hud.width, hud.height);
+  c.fillStyle = "rgba(10,12,16,0.72)"; c.fillRect(0, 0, hud.width, hud.height);
+  c.font = "bold 44px system-ui, sans-serif";
+  const linked = ws && ws.readyState === WebSocket.OPEN;
+  if (!linked) { c.fillStyle = "#ff6b6b"; c.fillText("NO SERVER", 24, 60); }
+  else if (s.running) { c.fillStyle = "#ff5252"; c.fillText("● REC", 24, 60); }
+  else { c.fillStyle = "#ffd166"; c.fillText("PAUSED · press A", 24, 60); }
+  c.font = "34px system-ui, sans-serif"; c.fillStyle = "#e8e8e8";
+  c.fillText(`ok ${s.ok ?? 0}${s.goal ? " / " + s.goal : ""}   failed ${s.failed ?? 0}`, 24, 120);
+  c.fillText(`${s.engaged ? "FOLLOWING" : "holding"}   gripper ${s.gripper ?? "?"}`, 24, 172);
+  c.fillStyle = "#9aa0a6";
+  c.fillText(`rtt ${rttMs == null ? "–" : rttMs.toFixed(0) + " ms"}   ${s.rate_hz ?? 0}/s in   ${s.steps_per_s ?? 0} steps/s`, 24, 224);
+}
+
+// ------------------------------------------------------------------ WebXR
+let gl = null, program = null, quadBuffer = null, texture = null;
+function initGl(canvas) {
+  gl = canvas.getContext("webgl", { xrCompatible: true, alpha: true, antialias: true });
+  const vs = `attribute vec2 p; attribute vec2 uv; uniform mat4 mvp; varying vec2 v;
+              void main() { v = uv; gl_Position = mvp * vec4(p, 0.0, 1.0); }`;
+  const fs = `precision mediump float; varying vec2 v; uniform sampler2D tex;
+              void main() { gl_FragColor = texture2D(tex, v); }`;
+  const compile = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  program = gl.createProgram();
+  gl.attachShader(program, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(program);
+  // A 0.40 m x 0.16 m panel (x, y, u, v); the canvas is 640 x 256.
+  const w = 0.20, h = 0.08;
+  quadBuffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-w, -h, 0, 1,  w, -h, 1, 1,  -w, h, 0, 0,  w, h, 1, 0]), gl.STATIC_DRAW);
+  texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+}
+
+function mul(a, b) {  // column-major 4x4: a * b
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s;
+  }
+  return o;
+}
+const PANEL_OFFSET = (() => { const m = new Float32Array(16); m[0] = m[5] = m[10] = m[15] = 1; m[13] = -0.16; m[14] = -0.7; return m; })();
+
+function poseOf(pose) {
+  if (!pose) return null;
+  const p = pose.transform.position, q = pose.transform.orientation;
+  return { pos: [p.x, p.y, p.z], quat: [q.x, q.y, q.z, q.w] };
+}
+
+async function enterXr(mode) {
+  const session = await navigator.xr.requestSession(mode, { optionalFeatures: ["local-floor"] });
+  const canvas = document.createElement("canvas");
+  initGl(canvas);
+  session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl, { alpha: true }) });
+  let refSpace;
+  try { refSpace = await session.requestReferenceSpace("local-floor"); }
+  catch { refSpace = await session.requestReferenceSpace("local"); }
+  const clear = mode === "immersive-ar" ? [0, 0, 0, 0] : [0.06, 0.07, 0.09, 1];
+  let lastSend = 0;
+  session.addEventListener("end", () => { activeSource = null; });
+
+  session.requestAnimationFrame(function onFrame(time, frame) {
+    session.requestAnimationFrame(onFrame);
+    const viewer = frame.getViewerPose(refSpace);
+
+    activeSource = null;
+    for (const source of session.inputSources) if (source.handedness === HAND && source.gamepad) activeSource = source;
+    if (time - lastSend >= SEND_PERIOD_MS) {
+      lastSend = time;
+      const g = activeSource && activeSource.gamepad;
+      const btn = (i) => !!(g && g.buttons[i] && g.buttons[i].pressed);
+      send({
+        type: "state", t: performance.now(), hand: HAND,
+        ctrl: activeSource && activeSource.gripSpace ? poseOf(frame.getPose(activeSource.gripSpace, refSpace)) : null,
+        head: poseOf(viewer),
+        trigger: g && g.buttons[0] ? g.buttons[0].value : 0,
+        squeeze: g && g.buttons[1] ? g.buttons[1].value : 0,
+        buttons: { a: btn(4), b: btn(5), stick: btn(3) },
+      });
+    }
+
+    const layer = session.renderState.baseLayer;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+    gl.clearColor(...clear);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (!viewer) return;
+    if (statusDirty) {
+      drawHud(); statusDirty = false;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hud);
+    }
+    gl.useProgram(program);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer);
+    const pLoc = gl.getAttribLocation(program, "p"), uvLoc = gl.getAttribLocation(program, "uv");
+    gl.enableVertexAttribArray(pLoc); gl.vertexAttribPointer(pLoc, 2, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(uvLoc); gl.vertexAttribPointer(uvLoc, 2, gl.FLOAT, false, 16, 8);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    const model = mul(viewer.transform.matrix, PANEL_OFFSET);
+    for (const view of viewer.views) {
+      const vp = layer.getViewport(view);
+      gl.viewport(vp.x, vp.y, vp.width, vp.height);
+      const mvp = mul(view.projectionMatrix, mul(view.transform.inverse.matrix, model));
+      gl.uniformMatrix4fv(gl.getUniformLocation(program, "mvp"), false, mvp);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+  });
+}
+
+(async () => {
+  if (!navigator.xr) {
+    $("xrnote").textContent = window.isSecureContext
+      ? "WebXR is not available in this browser. Open this page in the Quest browser."
+      : "WebXR needs a secure origin. In the Quest browser, add this address under chrome://flags → " +
+        "'Insecure origins treated as secure', or open it as http://localhost:8765 over adb reverse.";
+    return;
+  }
+  for (const [id, mode] of [["ar", "immersive-ar"], ["vr", "immersive-vr"]]) {
+    if (await navigator.xr.isSessionSupported(mode)) {
+      $(id).disabled = false;
+      $(id).onclick = () => enterXr(mode).catch((e) => { $("xrnote").textContent = `Could not start ${mode}: ${e}`; });
+    }
+  }
+})();
+</script>
+</body>
+</html>
