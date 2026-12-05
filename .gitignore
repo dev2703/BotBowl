@@ -31,3 +31,4 @@ data/
 .uv-cache/
 .mypy_cache/
 .pytest_cache/
+datasets/

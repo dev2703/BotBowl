@@ -2,7 +2,7 @@ schema_version: 6
 # The id is the immutable identity used by Antioch sessions.
 id: "botbowl-ca545465a4094789a8ae96731a99b855"
 name: "botbowl"
-scenario_paths: ["src/scenarios.py", "src/bowling_scene.py", "src/estop_scene.py"]
+scenario_paths: ["src/scenarios.py", "src/bowling_scene.py", "src/estop_scene.py", "src/button_cousins.py"]
 
 services:
   # The Dockerfile starts FROM an Antioch engine image, which makes this
@@ -21,7 +21,15 @@ services:
     sync:
       - source: .
         target: /workspace/project
-    # ports:
+    ports:
+      # Quest teleop: src/button_teleop.py serves the WebXR page and its
+      # WebSocket here. Forwards bind loopback only; src/teleop/README.md shows
+      # how the headset reaches it over USB (adb reverse) or Wi-Fi (tools/lan_relay.py).
+      - name: quest
+        port: 8765
+        protocol: tcp
+        direction: client-to-service
+    # Another route looks like:
     #   - name: viewer
     #     port: 8080
     #     direction: client-to-service
@@ -59,4 +67,9 @@ suites:
     description: "Every case of the parameter sweep"
     select:
       - tags: ["sweep"]
+        all_cases: true
+  button_cousins:
+    description: "100 failure-and-correction cousins of the B601 button-press dataset, 10 shards"
+    select:
+      - tags: ["shards"]
         all_cases: true

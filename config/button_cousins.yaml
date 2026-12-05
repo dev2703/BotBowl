@@ -1,0 +1,104 @@
+# Digital cousins of the B601-RS button-press dataset
+# (thehanazhang/b601-button-press-pi05), with injected failures and scripted
+# expert corrections. Read by src/button_cousins.py.
+#
+# Layout and reference poses come from config/button_calibration.json, made by
+# src/button_calibration.py from the real joint data. Everything below marked
+# "assumed" has no measurement behind it. Units are in each key's suffix.
+
+simulation:
+  physics_hz: 120
+  device: cpu
+  record_hz: 15                    # the dataset's nominal rate
+  settle_s: 0.4                    # after each reset, not recorded
+
+# The dataset's buttons are the team's e-stops: a real side-camera frame shows
+# the white housing, yellow EMERGENCY plate and red mushroom head. They are
+# built from config/estops.yaml's estop section as is (0.9 in measured stroke,
+# 1.7 in head, 1500 N/m return spring). Its housing height is assumed there, so
+# cousins vary it. At that height the cap top is 101 mm above the table and the
+# real press frames reach 6-14 mm into the stroke.
+button:
+  source: config/estops.yaml
+
+# How each shard's layout differs from the calibrated one (built once per shard),
+# and how each episode differs within a shard (applied at reset).
+cousins:
+  layout:
+    button_xy_jitter_m: 0.005       # per button, uniform +-; real per-take spread is ~1 cm
+    min_centre_spacing_m: 0.068     # 2.5 in housings must not overlap
+    housing_height_jitter_in: 0.15  # the housing height is the assumed dimension
+    head_diameter_jitter_in: 0.08
+    table_hue_jitter: 0.12          # scales the gradient stops
+  episode:
+    spring_stiffness_n_per_m: [1000.0, 2000.0]
+    dome_intensity: [200.0, 550.0]
+    key_intensity: [250.0, 700.0]
+    head_red: [0.65, 0.9]
+
+# Failure modes, ranked by Alloy from the dataset and the E-Slopper repo
+# (training/README.md, training/modal_pi05.py, HANDOVER.md). Counts make up the
+# 100 episodes. "proxy" marks a mode whose cause is a policy or system property
+# this scripted rollout only imitates by its observable effect.
+failures:
+  lateral_miss:                     # Alloy #1 (looks like a press, no actuation); the one real miss, ep 87
+    count: 22
+    ep87_like_fraction: 0.4         # short by ~4 cm and outside the right cap, like ep 87
+    offset_m: [0.026, 0.040]        # the cap is 43 mm across
+  shallow_press:                    # Alloy #1, insufficient travel
+    count: 12
+    depth_fraction: [0.05, 0.45]
+  wrong_button:                     # Alloy #4
+    count: 12
+  hover_stall:                      # Alloy #3, hold-current-pose
+    count: 10
+    stall_s: 4.0
+  chunk_overshoot:                  # Alloy #6, proxy: open-loop 10-step chunk keeps moving at contact
+    count: 10
+    sweep_m: [0.025, 0.045]
+  stale_observation:                # Alloy #5, proxy: stop-go from duplicated frames, late correction
+    count: 8
+    hold_s: [0.3, 0.6]
+    offset_m: [0.026, 0.040]        # past the 43 mm cap's edge
+    latency_s: [2.0, 2.6]            # the fresh frame lands after contact
+  weak_drive:                       # Alloy #7, powered motion vs hand guiding
+    count: 8
+    stiffness_scale: [0.12, 0.20]   # below ~0.1 the arm cannot hold itself up; above ~0.25 it still presses
+  wrist_gripper_drift:              # Alloy #8
+    count: 10
+    roll_deg: [45.0, 90.0]
+    pitch_deg: [30.0, 50.0]
+  j4_feedback_loss:                 # Alloy #9; corrected by a safe stop, kept out of the training split
+    count: 8
+    loss_s: [0.6, 1.4]
+    detect_s: 0.2                   # the rig's J4 feedback timeout is not documented here; assumed
+    safe_stop_s: 0.8
+
+# Nominal attempt, shared by the injected policy and the expert. Timing follows
+# the dataset: a median episode is 3.2 s.
+attempt:
+  hover_above_head_m: 0.06
+  overpress_m: 0.004
+  move_s: 1.2
+  dwell_s: 0.2
+  press_s: 0.6
+  hold_s: 0.4
+  release_s: 0.6
+  ik_damping: 0.05
+
+supervisor:
+  actuated_fraction: 0.8            # of the stroke, to count a press
+  wrong_contact_mm: 1.0
+  stall_speed_m_s: 0.003
+  stall_window_s: 1.0
+  policy_timeout_s: 6.0
+  deviation_m: 0.010                # first frame the policy aims this far from the nominal plan
+  execution_deviation_m: 0.025      # or the tip lags it by more than ordinary tracking
+
+expert:
+  # The expert lifts clear first, then presses slowly and a little deeper.
+  lift_s: 0.7
+  extra_overpress_m: 0.002
+  weak_drive_extra_overpress_m: 0.015
+  slow_factor: 1.3
+  integral_gain: 4.0                # 1/s on tip error; reaches a steady sag in ~0.25 s
