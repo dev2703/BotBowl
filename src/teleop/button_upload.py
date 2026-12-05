@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
-import threading
 import zipfile
 
 from filelock import FileLock
@@ -17,9 +16,9 @@ EXPORTER = Path(__file__).with_name("button_dataset.py").resolve()
 FORMAT_VERSION = 1
 
 
-def correction_job(directory, legacy_layouts):
+def correction_job(paths, legacy_layouts):
     job = []
-    for path in sorted(directory.glob("button-*-frame-*.json")):
+    for path in sorted(paths):
         raw = path.read_bytes()
         record = json.loads(raw)
         layout = record.get("layout")
@@ -34,16 +33,41 @@ def correction_job(directory, legacy_layouts):
     return job
 
 
-def publish(directory, legacy_layouts):
+def selected_job(directory, cache, selected, layouts):
+    # An explicit upload adds one correction to this workstation's verified dataset.
+    # Old receipts predate the inputs field, but their ZIP contains the same lineage.
+    previous = {}
+    for path in cache.glob("*.receipt.json"):
+        receipt = json.loads(path.read_text(encoding="utf-8"))
+        inputs = receipt.get("inputs")
+        if inputs is None:
+            with zipfile.ZipFile(cache / receipt["archive"]) as archive:
+                episodes = json.loads(archive.read("corrections/manifest.json"))["episodes"]
+            inputs = [(e["raw"], e["sha256"], e["layout"]) for e in episodes]
+        for name, digest, layout in inputs:
+            previous[name] = {"path": str((directory / name).resolve()), "sha256": digest, "layout": layout}
+    if selected.parent.resolve() != directory.resolve() or not selected.match("button-*-frame-*.json"):
+        raise ValueError("Choose a saved correction in the output directory.")
+    entry, = correction_job([selected], layouts)
+    if selected.name in previous and previous[selected.name] != entry:
+        raise ValueError(f"{selected.name} differs from its verified version")
+    previous[selected.name] = entry
+    return [previous[name] for name in sorted(previous)]
+
+
+def publish(directory, legacy_layouts, *, selected=None):
     import antioch
 
     cache = directory / ".antioch-upload"
     cache.mkdir(parents=True, exist_ok=True)
     with FileLock(cache / "publisher.lock"):
-        job = correction_job(directory, legacy_layouts)
+        if selected is None:
+            job = correction_job(directory.glob("button-*-frame-*.json"), legacy_layouts)
+        else:
+            job = selected_job(directory, cache, selected, legacy_layouts)
         if not job:
             return
-        inputs = [(Path(e["path"]).name, e["sha256"], e["layout"]) for e in job]
+        inputs = [[Path(e["path"]).name, e["sha256"], e["layout"]] for e in job]
         key = hashlib.sha256(json.dumps([FORMAT_VERSION, inputs], sort_keys=True).encode()).hexdigest()
         receipt = cache / f"{key}.receipt.json"
         if receipt.is_file():
@@ -74,7 +98,8 @@ def publish(directory, legacy_layouts):
         with zipfile.ZipFile(archive) as saved:
             info = json.loads(saved.read("meta/info.json"))
         report = {"asset": ASSET_NAME, "asset_id": result.asset.asset_id, "version": version, "sha256": digest,
-                  "episodes": info["total_episodes"], "frames": info["total_frames"], "archive": archive.name}
+                  "episodes": info["total_episodes"], "frames": info["total_frames"], "archive": archive.name,
+                  "inputs": inputs}
         pending = receipt.with_suffix(".tmp")
         pending.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         pending.replace(receipt)
@@ -82,43 +107,18 @@ def publish(directory, legacy_layouts):
         return report
 
 
-def watch(directory, layouts, stop, parents=()):
-    """Retry durable saves while the editor runs. Keep work off the Quest tracking thread."""
-    import psutil
-
-    previous = None
-    delay = 5
-    while True:
-        try:
-            signature = sorted((p.name, p.stat().st_mtime_ns) for p in directory.glob("button-*-frame-*.json"))
-            if signature != previous:
-                publish(directory, layouts)
-                previous = signature
-            delay = 5
-        except Exception as error:
-            print(f"Button dataset pending, retrying in {delay}s: {error}", flush=True)
-        if stop.is_set() or (parents and not any(psutil.pid_exists(pid) for pid in parents)):
-            break
-        stop.wait(delay)
-        delay = min(120, delay * 2)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording", type=Path, help="Source data.parquet or compact replay JSON for older saves")
     parser.add_argument("--directory", type=Path, default=Path("datasets/quest/button-corrections"))
-    parser.add_argument("--watch", action="store_true")
-    parser.add_argument("--while-pid", type=int, action="append", default=[])
+    parser.add_argument("--correction", help="Publish only this saved filename and previously verified corrections")
     args = parser.parse_args()
     source = args.recording if args.recording.suffix == ".json" else args.recording.with_name("episodes.json")
     episodes = json.loads(source.read_text(encoding="utf-8"))
     layouts = {str(e.get("id", e.get("episode_index"))): e for e in episodes}
-    if args.watch:
-        print(f"Watching {args.directory.resolve()} for Antioch dataset uploads", flush=True)
-        watch(args.directory, layouts, threading.Event(), args.while_pid)
-    else:
-        report = publish(args.directory, layouts)
-        print(json.dumps(report, indent=2))
+    selected = args.directory / args.correction if args.correction else None
+    report = publish(args.directory, layouts, selected=selected)
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

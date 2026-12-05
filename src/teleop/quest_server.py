@@ -310,7 +310,7 @@ class QuestServer:
                 valid = isinstance(message.get("episode"), str)
             else:
                 valid = isinstance(message.get("review"), str) and (
-                    command == "exit" or (command in ("seek", "takeover") and type(message.get("frame")) is int)
+                    command in ("exit", "upload", "next") or (command in ("seek", "takeover") and type(message.get("frame")) is int)
                 )
             if valid:
                 with self._lock:

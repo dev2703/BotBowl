@@ -42,6 +42,10 @@
 <section id="recovery" hidden aria-labelledby="recovery-title">
   <h2 id="recovery-title">Episode recovery</h2>
   <p id="recovery-state" role="status"></p>
+  <div id="saved-actions" hidden>
+    <button id="upload-correction" type="button">Upload to Antioch</button>
+    <button id="next-correction" type="button">Next</button>
+  </div>
   <label for="episodes">Failed episode</label>
   <select id="episodes"></select>
   <button id="review">Review episode</button>
@@ -146,6 +150,17 @@ function reviewAction(command) {
   issue(command, { review: recovery.review, frame: recovery.frame });
 }
 
+function canUpload(state) {
+  return state === "ready" || state === "failed";
+}
+
+function savedAction(command) {
+  const state = lastStatus?.button?.upload_state, recovery = lastStatus?.recovery;
+  if (recovery?.mode !== "saved" || state === "uploading") return;
+  if (command === "upload" && !canUpload(state)) return;
+  issue(command, { review: recovery.review });
+}
+
 function updateRecovery(status) {
   const recovery = status?.recovery;
   $("recovery").hidden = !recovery;
@@ -165,17 +180,24 @@ function updateRecovery(status) {
   const reviewing = recovery.mode === "review" && !!episode;
   const correcting = recovery.mode === "correction";
   if (reviewing && $("timeline").hidden) select.value = episode.id;
-  select.disabled = !recovery.episodes.length || status.running || status.has_actions || correcting;
+  const saved = recovery.mode === "saved";
+  const uploadState = status.button?.upload_state;
+  $("saved-actions").hidden = !saved;
+  $("upload-correction").disabled = !canUpload(uploadState);
+  $("next-correction").disabled = uploadState === "uploading";
+  select.disabled = !recovery.episodes.length || status.running || status.has_actions || correcting || uploadState === "uploading";
   $("review").disabled = select.disabled;
   $("timeline").hidden = !reviewing;
   $("recovery-error").hidden = !recovery.error;
   $("recovery-error").textContent = recovery.error ?? "";
   const restartTime = episode && recovery.frame != null ? `frame ${recovery.frame} (${(recovery.frame * episode.step_dt).toFixed(2)} s)` : "the selected frame";
-  $("recovery-state").textContent = reviewing ? `${episode.reason}. Watch the restored scene in the 3D view or Mission Control.`
+  const recoveryMessage = reviewing ? `${episode.reason}. Watch the restored scene in the 3D view or Mission Control.`
     : correcting ? status.running ? `Rerecording from ${restartTime}.`
       : `Restart point set at ${restartTime}. Press A with the Quest controller to record.`
+    : saved || recovery.mode === "complete" ? status.note
     : recovery.saved ? `${recovery.saved} successful correction${recovery.saved === 1 ? "" : "s"} saved.`
     : recovery.episodes.length ? "Select an episode to review." : "Waiting for a task failure or an attempt marked with B.";
+  if ($("recovery-state").textContent !== recoveryMessage) $("recovery-state").textContent = recoveryMessage;
   if (reviewing) {
     const frame = pendingFrame ?? recovery.frame;
     $("frame").max = episode.steps;
@@ -189,6 +211,8 @@ function updateRecovery(status) {
 }
 
 $("review").onclick = () => issue("open", { episode: $("episodes").value });
+$("upload-correction").onclick = () => savedAction("upload");
+$("next-correction").onclick = () => savedAction("next");
 $("frame").oninput = (event) => seek(event.target.valueAsNumber);
 $("frame-number").onchange = ({ target }) => {
   if (target.validity.valid && Number.isInteger(target.valueAsNumber)) seek(target.valueAsNumber);
@@ -234,6 +258,12 @@ function drawHud() {
     return;
   }
   if (!linked) { c.fillStyle = "#ff6b6b"; c.fillText("NO SERVER", 24, 60); }
+  else if (recovery?.mode === "saved" || recovery?.mode === "complete") {
+    c.fillStyle = "#79dbaa"; c.fillText(recovery.mode === "saved" ? "CORRECTION SAVED" : "QUEUE COMPLETE", 24, 60, 592);
+    c.font = "26px system-ui, sans-serif"; c.fillText(s.note, 24, 128, 592);
+    if (recovery.mode === "saved") c.fillText("Use the buttons on the target panel.", 24, 201, 592);
+    return;
+  }
   else if (s.running) { c.fillStyle = "#ff5252"; c.fillText(recovery?.mode === "correction" ? `● REC FROM FRAME ${recovery.frame}` : "● REC", 24, 60, 592); }
   else if (recovery?.mode === "correction") { c.fillStyle = "#ffd166"; c.fillText("RESTART READY · press A", 24, 60, 592); }
   else { c.fillStyle = "#ffd166"; c.fillText("PAUSED · press A", 24, 60); }

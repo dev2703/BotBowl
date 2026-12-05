@@ -10,11 +10,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import struct
-import threading
 import time
 from typing import Any
 from uuid import uuid4
@@ -180,11 +180,14 @@ def controller_pose(pose: Any):
 
 
 class ButtonReplay:
-    def __init__(self, server: QuestServer, robot: ReBot, episodes: list[dict], output: Path):
+    def __init__(self, server: QuestServer, robot: ReBot, episodes: list[dict], output: Path, *, local_only: bool = False):
         self.server = server
         self.robot = robot
         self.episodes = {episode["id"]: episode for episode in episodes}
         self.output = output
+        self.local_only = local_only
+        self.uploader = ThreadPoolExecutor(max_workers=1, thread_name_prefix="button-upload")
+        self.upload_future = None
         self.scene_id = int(time.time()) & 0x7FFFFFFF
         self.mapper = ClutchMapper(motion_scale=0.7, camera_yaw=view_yaw(VIEW["eye"], VIEW["target"]), max_pos_step=0.012)
         self.mode = "idle"
@@ -226,11 +229,36 @@ class ButtonReplay:
         self.mapper.reset()
 
     def commands(self, tracked: bool):
+        if self.upload_future is not None and self.upload_future.done():
+            try:
+                receipt = self.upload_future.result()
+                self.upload_state = "verified"
+                self.note = f"Verified on Antioch · {receipt['version']}"
+            except Exception as error:
+                self.upload_state = "failed"
+                self.note = f"Upload failed · {error}"
+            self.upload_future = None
         for request in self.server.recovery_commands():
             command = request["command"]
             try:
+                if self.upload_future is not None:
+                    continue
                 if command == "open" and not self.running and self.mode != "correction":
                     self.open(request["episode"])
+                elif self.mode == "saved" and request.get("review") == self.review:
+                    if command == "upload" and not self.local_only and self.upload_state != "verified":
+                        from button_upload import publish
+                        self.upload_future = self.uploader.submit(publish, self.output, self.episodes, selected=self.saved_file)
+                        self.upload_state = "uploading"
+                        self.note = "Preparing and uploading to Antioch…"
+                    elif command == "next":
+                        ids = list(self.episodes)
+                        index = ids.index(self.episode["id"]) + 1
+                        if index < len(ids):
+                            self.open(ids[index])
+                        else:
+                            self.mode, self.review = "complete", None
+                            self.note = "Queue complete"
                 elif self.mode == "review" and request.get("review") == self.review:
                     if command == "seek":
                         self.seek(request["frame"])
@@ -283,9 +311,28 @@ class ButtonReplay:
         temporary.write_text(json.dumps(result), encoding="utf-8")
         temporary.replace(target)
         self.saved += 1
-        self.running, self.mode, self.review, self.event = False, "idle", None, "success"
-        self.note = f"Saved correction {name}"
-        print(self.note, flush=True)
+        self.event = "success"
+        self.show_saved(target)
+        print(f"Saved correction {name}", flush=True)
+
+    def show_saved(self, path: Path):
+        self.saved_file = path
+        self.running, self.mode, self.review = False, "saved", uuid4().hex
+        self.upload_state = "disabled" if self.local_only else "ready"
+        self.note = "Saved locally"
+
+    def resume_saved(self, name: str):
+        path = self.output / name
+        if path.parent.resolve() != self.output.resolve() or not path.match("button-*-frame-*.json"):
+            raise ValueError("Choose a saved correction in the output directory.")
+        record = json.loads(path.read_text(encoding="utf-8"))
+        self.open(str(record["episode"]))
+        self.seek(record["frame"])
+        last = record["samples"][-1]
+        self.angles = np.deg2rad(last["joints_deg"])
+        self.jaw = last["jaw_m"]
+        self.plunger = np.array(last["button_travel_m"])
+        self.show_saved(path)
 
     def step(self):
         state, age = self.server.latest()
@@ -321,7 +368,8 @@ class ButtonReplay:
         self.server.broadcast({"type": "status", "running": self.running, "event": self.event, "ok": self.saved,
                                "button": {"target": self.episode["target"], "depth_mm": 1000 * depth,
                                           "travel_mm": 1000 * self.travel, "actuated": bool(depth >= 0.9 * self.travel),
-                                          "camera": bool(getattr(self.server, "camera_frames", {}))},
+                                          "camera": bool(getattr(self.server, "camera_frames", {})),
+                                          "upload_state": self.upload_state if self.mode == "saved" else None},
                                "engaged": self.mapper.engaged, "gripper": "closed" if self.jaw == 0 else "open",
                                "ee": tip.tolist(), "note": self.note, "steps_per_s": STEP_HZ,
                                "has_actions": self.mode == "correction" and bool(self.recorded),
@@ -359,7 +407,8 @@ def main():
     parser.add_argument("--export", type=Path, help="Export the replay data without camera images")
     parser.add_argument("--output", type=Path, default=Path("datasets/quest/button-corrections"))
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--local-only", action="store_true", help="Save corrections without automatic Antioch uploads")
+    parser.add_argument("--local-only", action="store_true", help="Disable the Upload to Antioch button")
+    parser.add_argument("--resume-correction", metavar="FILENAME", help="Open a locally saved correction for upload or review")
     args = parser.parse_args()
     episodes = load_recording(args.recording)
     if args.export:
@@ -367,16 +416,10 @@ def main():
         args.export.write_text(json.dumps(episodes, separators=(",", ":")), encoding="utf-8")
         return
     server = ReplayServer(args.recording, args.port)
-    replay = ButtonReplay(server, ReBot(ROBOT), episodes, args.output)
+    replay = ButtonReplay(server, ReBot(ROBOT), episodes, args.output, local_only=args.local_only)
+    if args.resume_correction:
+        replay.resume_saved(args.resume_correction)
     server.start()
-    stop_uploads = threading.Event()
-    uploader = None
-    if not args.local_only:
-        from button_upload import watch
-        layouts = {str(e["id"]): {"target": e["target"], "layout": e["layout"]} for e in episodes}
-        uploader = threading.Thread(target=watch, args=(args.output, layouts, stop_uploads),
-                                    name="button-dataset-upload")
-        uploader.start()
     print(f"[quest] serving {len(episodes)} ReBot episodes on port {args.port}", flush=True)
     try:
         tick = 0
@@ -391,9 +434,7 @@ def main():
         pass
     finally:
         server.stop()
-        stop_uploads.set()
-        if uploader:
-            uploader.join()
+        replay.uploader.shutdown()
 
 
 if __name__ == "__main__":

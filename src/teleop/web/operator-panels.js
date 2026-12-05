@@ -69,6 +69,9 @@ function panelAction(hit) {
       if (next) issue("open", {episode: next.id});
     }
   }
+  if (hit.panel.id === "target" && r.mode === "saved" && y > hit.panel.surface.height - 82) {
+    savedAction(hit.u < 0.65 ? "upload" : "next");
+  }
 }
 
 // Retain the initial grip-to-panel transform so grabbing a corner never snaps the panel.
@@ -130,6 +133,12 @@ function paintPanel(p, hit, held) {
     if (r?.mode === "review") {
       c.fillStyle = "#443b17"; c.fillRect(0, h - 82, w, 82);
       label("TAKE OVER", 22, h - 29, 28, gold); label("SKIP  ›", 426, h - 29, 28);
+    } else if (r?.mode === "saved") {
+      const split = Math.round(w * 0.65);
+      c.fillStyle = canUpload(b.upload_state) ? "#235644" : "#303633"; c.fillRect(0, h - 82, split - 2, 82);
+      c.fillStyle = b.upload_state === "uploading" ? "#303633" : "#38454c"; c.fillRect(split, h - 82, w - split, 82);
+      label("Upload to Antioch", 18, h - 30, 30, canUpload(b.upload_state) ? "#e0ffeb" : "#a6b1ad");
+      label("Next", split + 24, h - 30, 30, b.upload_state === "uploading" ? "#a6b1ad" : "#f2f3ed");
     } else label("FIXES SAVED   " + (s.ok ?? 0), 18, h - 30, 25, "#a6b1ad");
   } else if (r) {
     requestCameraFrame(r);

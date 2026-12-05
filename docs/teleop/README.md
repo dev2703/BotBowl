@@ -140,16 +140,21 @@ Point the left controller at a panel until its border lights up. Hold the left g
 
 For the recorded ReBot button scenario, put the run's `data.parquet` and `episodes.json` in the same directory and run `uv run python src/teleop/replay_button.py path/to/data.parquet`. Forward port 8765 over USB as above. The replay opens episode 1000 at its recorded intervention frame. The side-camera panel shows the original selected frame and the target panel shows the modeled button travel. Takeover uses the ReBot URDF and geometric contact. A press through 90% of the target's travel saves a correction in `datasets/quest/button-corrections/`.
 
-### Automatic training dataset upload
+### Upload a training correction
 
-The button replay editor picks up completed saves in its output directory at startup and while recording. A background worker builds a cumulative LeRobot dataset, reopens it with the LeRobot reader, and uploads the ZIP to the signed-in Antioch organization's `datasets/b601-quest-button-corrections` asset. Each published version contains the corrections in that local directory. Keep that directory as the collection for this workstation. The first export uses `uv` to install its isolated CPU dependencies. Use `--local-only` on the editor to disable its upload worker.
+After a successful press, the editor saves the correction locally. The Quest target panel and the browser show two buttons.
+
+- **Upload to Antioch** adds this correction to the versions previously published from this workstation. The editor shows progress and the verified version, or an error with the option to retry. The first export uses `uv` to install its CPU dependencies.
+- **Next** opens the next episode. On the last episode it finishes the queue. A correction you skip stays local, including when you upload a later correction.
+
+To revisit a save, start the replay with `--resume-correction FILENAME`. Use `--local-only` to disable the upload button. The dataset is stored in the signed-in Antioch organization's `datasets/b601-quest-button-corrections` asset.
 
 Each correction is a separate training episode. Both synthetic RGB views are rendered from the robot's side and wrist optical frames at the corrected joint pose and button depth. Samples are spaced at 15 Hz and include the final press. Actions are the next seven absolute pose values in degrees, with the last pose held. Gripper degrees use the editor's jaw calibration. The archive includes the original JSONs and a manifest mapping each episode to the original failure and intervention frame. Contact labels describe the replay's geometric model.
 
-The worker logs the immutable version after Antioch verifies the stored archive's SHA-256. Pending corrections retry while the editor is open and on the next start. To process a directory once, including saves from an earlier editor, run:
+The CLI can also publish a selected correction. Omitting `--correction` explicitly publishes the whole output directory, including skipped saves.
 
 ```powershell
-uv run python src/teleop/button_upload.py datasets/antioch/button-failure-cousins-probe/quest-poses.json
+uv run python src/teleop/button_upload.py datasets/antioch/button-failure-cousins-probe/quest-poses.json --correction FILENAME
 ```
 
 To train from a published version, pull the reported version and extract the ZIP. Point LeRobot's `dataset.root` at the directory containing `meta/info.json`. The local LeRobot dataset ID is `botbowl/b601-quest-button-corrections`.

@@ -324,7 +324,6 @@ dependencies = [
     { name = "alloy-sdk" },
     { name = "antioch-sim" },
     { name = "filelock" },
-    { name = "psutil" },
 ]
 
 [package.metadata]
@@ -332,7 +331,6 @@ requires-dist = [
     { name = "alloy-sdk", specifier = ">=0.1.5" },
     { name = "antioch-sim", extras = ["isaac-lab"], specifier = ">=0.6.21" },
     { name = "filelock", specifier = ">=3.16" },
-    { name = "psutil", specifier = ">=6" },
 ]
 
 [[package]]
