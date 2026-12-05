@@ -2,6 +2,8 @@
 
 Training a **Seeed Studio reBot Arm B601** (6+1 DoF open-source robot arm) to **set up bowling pins** and **knock them down** using **Antioch** cloud simulation (NVIDIA Isaac Lab) and **Alloy Robotics** for mission data storage, replay, and diagnostics.
 
+The custom B601-RS is available as a fixed-base PhysX USD and a portable URDF. It includes the loop jaws, compact wrist webcam and recessed side camera. [Robot assets and Antioch preview commands](assets/b601/README.md)
+
 For the Alloy hackathon, start with the [B601-RS pin pick-and-place proposal](docs/alloy-hackathon/README.md). It describes how to use side-camera video and hardware telemetry to find correction points, label task progress, and evaluate a policy update.
 
 ---

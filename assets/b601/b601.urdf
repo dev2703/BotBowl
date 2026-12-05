@@ -1,0 +1,852 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="botbowl_b601_rs">
+  <material name="rs_base_black">
+    <color rgba="0.055 0.065 0.060 1" />
+  </material>
+  <material name="rs_motor_black">
+    <color rgba="0.045 0.052 0.049 1" />
+  </material>
+  <material name="rs_pla_black">
+    <color rgba="0.090 0.106 0.102 1" />
+  </material>
+  <material name="rs_wordmark_black">
+    <color rgba="0.010 0.012 0.011 1" />
+  </material>
+  <material name="rs_anodized_silver">
+    <color rgba="0.720 0.760 0.730 1" />
+  </material>
+  <material name="rs_seeed_green">
+    <color rgba="0.725 0.835 0.118 1" />
+  </material>
+  <link name="base_link">
+    <inertial>
+      <origin xyz="2.87641888266442E-06 -0.000122302488725115 0.0243376121934547" rpy="0 0 0" />
+      <mass value="1.1774" />
+      <inertia ixx="0.00133040" ixy="0.00000001" ixz="0.00000000" iyy="0.00213119" iyz="0.00000000" izz="0.00275877" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/base_link.STL" />
+      </geometry>
+      <material name="rs_base_black" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="link1">
+    <inertial>
+      <origin xyz="0.00817652280320541 0.00122584211922395 0.0331419658967293" rpy="0 0 0" />
+      <mass value="0.4655" />
+      <inertia ixx="0.00025207" ixy="0.00000000" ixz="-0.00002832" iyy="0.00015464" iyz="0.00000000" izz="0.00023416" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/link1.STL" />
+      </geometry>
+      <material name="rs_anodized_silver" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint1" type="revolute">
+    <origin xyz="-0.00034283 -0.00098683 0.075" rpy="0 0 0" />
+    <parent link="base_link" />
+    <child link="link1" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-2.8" upper="2.8" effort="36" velocity="50" />
+  </joint>
+  <link name="link2">
+    <inertial>
+      <origin xyz="-0.117864812717456 -0.00342226413942967 -0.0271551938501484" rpy="0 0 0" />
+      <mass value="1.552" />
+      <inertia ixx="0.00073374" ixy="-0.00000043" ixz="0.00000851" iyy="0.01255987" iyz="0.00000128" izz="0.01281387" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/motor_2_3.STL" />
+      </geometry>
+      <material name="rs_motor_black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/cnc2.STL" />
+      </geometry>
+      <material name="rs_anodized_silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/pla2_black.STL" />
+      </geometry>
+      <material name="rs_pla_black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/pla2_green.STL" />
+      </geometry>
+      <material name="rs_seeed_green" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint2" type="revolute">
+    <origin xyz="0.020343 0.027237 0.07" rpy="-1.5708 0 0" />
+    <parent link="link1" />
+    <child link="link2" />
+    <axis xyz="0 0 1" />
+    <limit lower="0" upper="3.14" effort="36" velocity="50" />
+  </joint>
+  <link name="link3">
+    <inertial>
+      <origin xyz="0.103427154487799 -0.0664137912104635 -0.0271068687716704" rpy="0 0 0" />
+      <mass value="1.252" />
+      <inertia ixx="0.00046807" ixy="-0.00003456" ixz="-0.00004260" iyy="0.00632695" iyz="0.00000006" izz="0.00648221" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/cnc3.STL" />
+      </geometry>
+      <material name="rs_anodized_silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/motor_4.STL" />
+      </geometry>
+      <material name="rs_motor_black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/pla3_black_without_seeed_badge.STL" />
+      </geometry>
+      <material name="rs_pla_black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/pla3_seeed_badge_with_counters.STL" />
+      </geometry>
+      <material name="rs_seeed_green" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/pla3_seeed_wordmark_backing.STL" />
+      </geometry>
+      <material name="rs_wordmark_black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/pla3_green.STL" />
+      </geometry>
+      <material name="rs_seeed_green" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint3" type="revolute">
+    <origin xyz="-0.236 0 0" rpy="0 0 0" />
+    <parent link="link2" />
+    <child link="link3" />
+    <axis xyz="0 0 -1" />
+    <limit lower="0" upper="3.14" effort="36" velocity="50" />
+  </joint>
+  <link name="link4">
+    <inertial>
+      <origin xyz="0.0475544540775559 -0.0441113470158517 -0.0314111924918381" rpy="0 0 0" />
+      <mass value="0.46" />
+      <inertia ixx="0.00045986" ixy="0.00024219" ixz="-0.0" iyy="0.00075258" iyz="-0.0" izz="0.00066742" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/motor_5.STL" />
+      </geometry>
+      <material name="rs_motor_black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/cnc4.STL" />
+      </geometry>
+      <material name="rs_anodized_silver" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint4" type="revolute">
+    <origin xyz="0.228 -0.072746 0.0045" rpy="0 0 0" />
+    <parent link="link3" />
+    <child link="link4" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-1.57" upper="1.57" effort="14" velocity="40" />
+  </joint>
+  <link name="link5">
+    <inertial>
+      <origin xyz="0.0114400622356175 4.7907739316217E-06 0.0380487481818926" rpy="0 0 0" />
+      <mass value="0.20120457182895" />
+      <inertia ixx="7.34238025911107E-05" ixy="1.35700947009798E-08" ixz="-8.58146433770359E-07" iyy="5.5153884237714E-05" iyz="-1.32742144977931E-08" izz="5.29920095811017E-05" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/motor_6.STL" />
+      </geometry>
+      <material name="rs_motor_black" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/cnc5.STL" />
+      </geometry>
+      <material name="rs_anodized_silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/pla5_green.STL" />
+      </geometry>
+      <material name="rs_seeed_green" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint5" type="revolute">
+    <origin xyz="0.087 -0.048 -0.03075" rpy="-1.5708 0 0" />
+    <parent link="link4" />
+    <child link="link5" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-1.57" upper="1.57" effort="14" velocity="40" />
+  </joint>
+  <link name="link6">
+    <inertial>
+      <origin xyz="1.80196022567525E-05 2.48334592051007E-08 0.00434805764057547" rpy="0 0 0" />
+      <mass value="0.1" />
+      <inertia ixx="4.42273835852359E-06" ixy="3.16758463739482E-12" ixz="1.51852818442002E-10" iyy="4.37185522080034E-06" iyz="-2.21864017603015E-12" izz="8.54299378942051E-06" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/link6.STL" />
+      </geometry>
+      <material name="rs_motor_black" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="joint6" type="revolute">
+    <origin xyz="0.0365 0 0.048" rpy="0 1.5708 0" />
+    <parent link="link5" />
+    <child link="link6" />
+    <axis xyz="0 0 -1" />
+    <limit lower="-3.14" upper="3.14" effort="14" velocity="40" />
+  </joint>
+  <link name="gripper_end">
+    <inertial>
+      <origin xyz="-0.112751692515958 0.000128443070436966 -5.72602449749882E-06" rpy="0 0 0" />
+      <mass value="0.65" />
+      <inertia ixx="0.00037354" ixy="-0.00000011" ixz="0.00000050" iyy="0.00015830" iyz="0.00000348" izz="0.00045353" />
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/pla7_green.STL" />
+      </geometry>
+      <material name="rs_seeed_green" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/cnc7.STL" />
+      </geometry>
+      <material name="rs_anodized_silver" />
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/visual/motor_7.STL" />
+      </geometry>
+      <material name="rs_motor_black" />
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/stock/shared/gripper_end.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="j_gripper_end" type="fixed">
+    <origin xyz="0 0 0.16621" rpy="3.1416 -1.5708 0" />
+    <parent link="link6" />
+    <child link="gripper_end" />
+    <axis xyz="0 0 0" />
+  </joint>
+  <material name="sroi_left_petg">
+    <color rgba="0.22 0.43 0.38 1" />
+  </material>
+  <material name="sroi_right_petg">
+    <color rgba="0.30 0.51 0.44 1" />
+  </material>
+  <material name="sroi_slider">
+    <color rgba="0.20 0.22 0.21 1" />
+  </material>
+  <link name="sroi_mount_frame" />
+  <joint name="sroi_mount_fixed" type="fixed">
+    <parent link="gripper_end" />
+    <child link="sroi_mount_frame" />
+    <origin xyz="-0.06480935713 -2.38418578283e-10 -0.019219915306" rpy="0 0 -1.57079632679" />
+  </joint>
+  <joint name="gripper_joint1" type="prismatic">
+    <parent link="sroi_mount_frame" />
+    <child link="gripper_left" />
+    <origin xyz="-0.0155 0 0" rpy="0 0 0" />
+    <axis xyz="-1 0 0" />
+    <limit lower="0" upper="0.0085" effort="20" velocity="0.02" />
+    <dynamics damping="2" friction="0" />
+  </joint>
+  <link name="gripper_left">
+    <visual name="left_moving_metal">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/visual/left_moving_metal.stl" />
+      </geometry>
+      <material name="rs_anodized_silver" />
+    </visual>
+    <visual name="left_bearing_slider">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/visual/left_bearing_slider.stl" />
+      </geometry>
+      <material name="sroi_slider" />
+    </visual>
+    <inertial>
+      <origin xyz="0.00639334343999 0.00111055463406 0.0201766520585" rpy="0 0 0" />
+      <mass value="0.0848162870559" />
+      <inertia ixx="5.02603273852e-05" iyy="4.74023002097e-05" izz="6.2749307169e-05" ixy="9.67392339649e-06" ixz="-7.4176928258e-06" iyz="5.51290599285e-06" />
+    </inertial>
+    <collision name="left_convex_115">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/collision/left_moving_metal_0.stl" />
+      </geometry>
+    </collision>
+    <collision name="left_convex_116">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/collision/left_moving_metal_1.stl" />
+      </geometry>
+    </collision>
+    <collision name="left_convex_117">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/collision/left_bearing_slider_convex.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_mount_plate_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_mount_plate.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_00_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_00.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_01_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_01.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_02_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_02.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_03_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_03.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_04_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_04.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_05_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_05.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_06_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_06.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_07_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_07.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_08_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_08.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_09_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_09.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_10_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_10.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_11_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_11.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_12_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_12.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_13_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_13.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_14_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_14.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_15_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_15.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_16_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_16.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_17_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_17.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_18_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_18.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_loop_19_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_loop_19.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_finger_0_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_finger_0.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_finger_1_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_finger_1.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_finger_2_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_finger_2.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_finger_3_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_finger_3.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_finger_4_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_finger_4.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_finger_5_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_finger_5.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_lip_0_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_lip_0.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_left_left_lip_1_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/left_lip_1.stl" />
+      </geometry>
+    </collision>
+    <visual name="gripper_left_left_jaw_visual">
+      <geometry>
+        <mesh filename="meshes/jaws/left_jaw.stl" />
+      </geometry>
+      <material name="sroi_left_petg" />
+    </visual>
+  </link>
+  <joint name="gripper_joint2" type="prismatic">
+    <parent link="sroi_mount_frame" />
+    <child link="gripper_right" />
+    <origin xyz="0.0155 0 0" rpy="0 0 0" />
+    <axis xyz="1 0 0" />
+    <limit lower="0" upper="0.0085" effort="20" velocity="0.02" />
+    <dynamics damping="2" friction="0" />
+    <mimic joint="gripper_joint1" multiplier="1" offset="0" />
+  </joint>
+  <link name="gripper_right">
+    <visual name="right_moving_metal">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/visual/right_moving_metal.stl" />
+      </geometry>
+      <material name="rs_anodized_silver" />
+    </visual>
+    <visual name="right_bearing_slider">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/visual/right_bearing_slider.stl" />
+      </geometry>
+      <material name="sroi_slider" />
+    </visual>
+    <inertial>
+      <origin xyz="-0.00639062835054 0.00108544539725 0.0145893097422" rpy="0 0 0" />
+      <mass value="0.0847908880433" />
+      <inertia ixx="4.83398674279e-05" iyy="4.56594760917e-05" izz="6.25674929376e-05" ixy="-9.69320029975e-06" ixz="-4.07060689316e-06" iyz="-4.6110962081e-06" />
+    </inertial>
+    <collision name="right_convex_205">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/collision/right_moving_metal_0.stl" />
+      </geometry>
+    </collision>
+    <collision name="right_convex_206">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/collision/right_moving_metal_1.stl" />
+      </geometry>
+    </collision>
+    <collision name="right_convex_207">
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="meshes/collision/right_bearing_slider_convex.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_mount_plate_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_mount_plate.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_00_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_00.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_01_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_01.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_02_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_02.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_03_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_03.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_04_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_04.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_05_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_05.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_06_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_06.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_07_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_07.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_08_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_08.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_09_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_09.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_10_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_10.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_11_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_11.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_12_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_12.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_13_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_13.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_14_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_14.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_15_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_15.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_16_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_16.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_17_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_17.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_18_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_18.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_loop_19_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_loop_19.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_finger_0_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_finger_0.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_finger_1_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_finger_1.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_finger_2_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_finger_2.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_finger_3_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_finger_3.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_finger_4_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_finger_4.stl" />
+      </geometry>
+    </collision>
+    <collision name="gripper_right_right_finger_5_collision">
+      <geometry>
+        <mesh filename="meshes/jaws/right_finger_5.stl" />
+      </geometry>
+    </collision>
+    <visual name="gripper_right_right_jaw_visual">
+      <geometry>
+        <mesh filename="meshes/jaws/right_jaw.stl" />
+      </geometry>
+      <material name="sroi_right_petg" />
+    </visual>
+  </link>
+  <link name="tcp_grasp" />
+  <joint name="sroi_grasp_tcp_fixed" type="fixed">
+    <parent link="sroi_mount_frame" />
+    <child link="tcp_grasp" />
+    <origin xyz="0 0.085 0.01922" rpy="0 0 0" />
+  </joint>
+  <link name="tcp_tip" />
+  <joint name="sroi_tip_tcp_fixed" type="fixed">
+    <parent link="sroi_mount_frame" />
+    <child link="tcp_tip" />
+    <origin xyz="0 0.095 0.01922" rpy="0 0 0" />
+  </joint>
+  <link name="tool0" />
+  <joint name="sroi_tool0_fixed" type="fixed">
+    <parent link="tcp_grasp" />
+    <child link="tool0" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+  <material name="housing">
+    <color rgba="0.15 0.17 0.19 1" />
+  </material>
+  <material name="board">
+    <color rgba="0.05 0.28 0.13 1" />
+  </material>
+  <material name="barrel">
+    <color rgba="0.04 0.04 0.04 1" />
+  </material>
+  <material name="glass">
+    <color rgba="0.05 0.19 0.29 1" />
+  </material>
+  <link name="rail_datum" />
+  <joint name="rail_datum_joint" type="fixed">
+    <parent link="sroi_mount_frame" />
+    <child link="rail_datum" />
+    <origin xyz="0 -0.008 0.01922" rpy="0 0 0" />
+  </joint>
+  <link name="side_camera_mount">
+    <visual name="side_camera_mount_side_housing_visual">
+      <geometry>
+        <mesh filename="meshes/cameras/side_housing.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <collision name="side_camera_mount_side_housing_collision">
+      <geometry>
+        <mesh filename="meshes/cameras/side_housing.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+    <visual name="side_camera_mount_side_board_visual">
+      <geometry>
+        <mesh filename="meshes/cameras/side_board.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="board" />
+    </visual>
+    <visual name="side_camera_mount_side_barrel_visual">
+      <geometry>
+        <mesh filename="meshes/cameras/side_barrel.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="barrel" />
+    </visual>
+    <visual name="side_camera_mount_side_glass_visual">
+      <geometry>
+        <mesh filename="meshes/cameras/side_glass.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="glass" />
+    </visual>
+  </link>
+  <joint name="side_camera_mount_joint" type="fixed">
+    <parent link="rail_datum" />
+    <child link="side_camera_mount" />
+    <origin xyz="0 0 0" rpy="0 0 0" />
+  </joint>
+  <link name="side_optical_frame" />
+  <joint name="side_optical_frame_joint" type="fixed">
+    <parent link="side_camera_mount" />
+    <child link="side_optical_frame" />
+    <origin xyz="0.1055281832 0.01328972707 1.4555e-06" rpy="-1.570796327 0 0.5590114836" />
+  </joint>
+  <link name="wrist_camera_mount">
+    <visual name="wrist_camera_mount_wrist_v1_mount_visual">
+      <geometry>
+        <mesh filename="meshes/cameras/wrist_v1_mount.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="housing" />
+    </visual>
+    <collision name="wrist_camera_mount_wrist_v1_mount_collision">
+      <geometry>
+        <mesh filename="meshes/cameras/wrist_v1_mount.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+    </collision>
+  </link>
+  <joint name="wrist_camera_mount_joint" type="fixed">
+    <parent link="rail_datum" />
+    <child link="wrist_camera_mount" />
+    <origin xyz="-0.000207907 -0.03431 7.6e-07" rpy="1.570796327 0 3.141592654" />
+  </joint>
+  <link name="wrist_camera_board">
+    <visual name="wrist_camera_board_wrist_board_visual">
+      <geometry>
+        <mesh filename="meshes/cameras/wrist_board.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="board" />
+    </visual>
+    <visual name="wrist_camera_board_wrist_lens_visual">
+      <geometry>
+        <mesh filename="meshes/cameras/wrist_lens.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="barrel" />
+    </visual>
+    <visual name="wrist_camera_board_wrist_glass_visual">
+      <geometry>
+        <mesh filename="meshes/cameras/wrist_glass.stl" scale="0.001 0.001 0.001" />
+      </geometry>
+      <material name="glass" />
+    </visual>
+  </link>
+  <joint name="wrist_camera_board_joint" type="fixed">
+    <parent link="wrist_camera_mount" />
+    <child link="wrist_camera_board" />
+    <origin xyz="1.4555e-06 0.068500435 -0.005561885" rpy="-0.2617962523 0 3.141592654" />
+  </joint>
+  <link name="wrist_optical_frame" />
+  <joint name="wrist_optical_frame_joint" type="fixed">
+    <parent link="wrist_camera_board" />
+    <child link="wrist_optical_frame" />
+    <origin xyz="0 0 0.0099" rpy="0 0 0" />
+  </joint>
+  <mujoco>
+    <compiler discardvisual="false" fusestatic="false" strippath="false" />
+  </mujoco>
+</robot>
