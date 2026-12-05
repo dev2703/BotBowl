@@ -1,4 +1,4 @@
-# BotBowl
+# E-Slopper
 
 Training a **Seeed Studio reBot Arm B601** (6+1 DoF open-source robot arm) to **set up bowling pins** and **knock them down** using **Antioch** cloud simulation (NVIDIA Isaac Lab) and **Alloy Robotics** for mission data storage, replay, and diagnostics.
 
