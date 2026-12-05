@@ -1,0 +1,103 @@
+# Emergency stop scene: the team's two mushroom-head e-stops on a table, and
+# the B601-RS arm pressing them in turn.
+#
+# Read by src/estop_scene.py at startup; edit and rerun, no code changes.
+# Units are in each key's suffix: _in inches, _m metres, _kg kilograms.
+
+simulation:
+  physics_hz: 120
+  # CPU PhysX runs this one small scene ~3x faster than the GPU pipeline
+  # (about 240 steps/s against 70), so the live stream keeps real time.
+  device: cpu
+  render_every: 2                   # physics steps per drawn frame: 60 fps
+
+estop:
+  # The team's e-stops (photo IMG_0684): a white printed box with chamfered
+  # corners, a yellow legend plate and a red twist-release head on a sprung
+  # plunger.
+  side_in: 2.5                      # measured: square footprint
+  travel_in: 0.9                    # measured: plunger stroke, rest to bottom
+  height_in: 2.5                    # assumed: the photo is top-down
+  chamfer_in: 0.25                  # corner chamfer, estimated from the photo
+  plate_diameter_in: 2.35           # yellow legend plate, scaled from the photo
+  plate_thickness_in: 0.08
+  head_diameter_in: 1.7             # red mushroom head, scaled from the photo
+  head_thickness_in: 0.45
+  stem_diameter_in: 1.0
+  head_clearance_in: 0.05           # gap left under the head at full travel
+  housing_mass_kg: 0.25
+  button_mass_kg: 0.03
+  # Return spring as a PD drive on the plunger, target 0 (fully up).
+  # 1500 N/m gives ~34 N at full stroke; the real latch is not modelled.
+  spring_stiffness_n_per_m: 1500.0
+  spring_damping_n_s_per_m: 20.0
+  housing_color: [0.93, 0.93, 0.91]
+  plate_color: [0.98, 0.84, 0.05]
+  head_color: [0.82, 0.06, 0.05]
+
+lights:
+  dome_intensity: 350.0
+  key_intensity: 450.0             # distant light, tilted 40 deg off vertical
+
+table:
+  # A static slab the e-stops stand on, centred on the origin.
+  size_m: [0.75, 0.5, 0.75]         # x (length), y (width), z (height of the top)
+  edge_color: [0.36, 0.23, 0.13]    # sides of the slab
+  # The top's colour runs through these stops, sRGB 0..1 as in a colour
+  # picker, from one corner to the opposite one along gradient_angle_deg
+  # (0 runs along +x, 90 along +y).
+  gradient_angle_deg: 35.0
+  gradient_stops:
+    - [0.86, 0.69, 0.47]            # light oak
+    - [0.74, 0.52, 0.30]            # honey
+    - [0.52, 0.32, 0.17]            # deep amber
+  gradient_resolution: 512          # texture width in pixels
+  static_friction: 0.6
+  dynamic_friction: 0.5
+
+estops:
+  # Base centre on the table top, side by side along y, in front of the arm.
+  # 0.22 m out from the arm base is where it reaches highest with the tool
+  # pointing straight down (0.135 m above its base), so it can hover there.
+  - name: estop_left
+    xy_m: [0.0, 0.1]
+    yaw_deg: 0.0
+  - name: estop_right
+    xy_m: [0.0, -0.1]
+    yaw_deg: 0.0
+
+robot:
+  # The team's custom B601-RS (assets/b601/README.md). Path is relative to the
+  # project root. Base on the table top at -x, facing the e-stops (+x).
+  usd: assets/b601/b601.usdc
+  base_xy_m: [-0.22, 0.0]
+  yaw_deg: 0.0
+  # Start pose: revolute joints in degrees; the jaws stay closed (0 m) so the
+  # closed jaw tips press the button.
+  joint_pos:
+    joint1: 0.0
+    joint2: 0.0
+    joint3: 0.0
+    joint4: 0.0
+    joint5: 0.0
+    joint6: 0.0
+    gripper_joint1: 0.0
+  self_collisions: false
+
+press:
+  # The jaw tip (tcp_tip) follows straight segments, tool pointing down:
+  # hover above a button, push down past the stroke, hold, lift, next button.
+  order: [estop_left, estop_right]
+  # The wrist's +-90 deg limit caps a tool-down tip at 0.135 m above the arm
+  # base; the heads are 0.101 m up, so the hover leaves ~1 cm to spare.
+  hover_above_head_m: 0.025         # tip height above the head when hovering
+  overpress_m: 0.008                # how far past the full stroke the tip is aimed
+  move_s: 1.5                       # between hover points, and from the start pose
+  press_s: 0.8                      # hover down to the bottom, and back up
+  hold_s: 0.8                       # held at the bottom
+  dwell_s: 0.4                      # pause at each hover point
+  ik_damping: 0.05                  # damped least squares lambda
+
+camera:
+  eye_m: [0.85, -0.95, 1.45]
+  target_m: [-0.10, 0.0, 0.93]

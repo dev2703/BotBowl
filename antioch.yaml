@@ -2,7 +2,7 @@ schema_version: 6
 # The id is the immutable identity used by Antioch sessions.
 id: "botbowl-ca545465a4094789a8ae96731a99b855"
 name: "botbowl"
-scenario_paths: ["src/scenarios.py", "src/bowling_scene.py"]
+scenario_paths: ["src/scenarios.py", "src/bowling_scene.py", "src/estop_scene.py"]
 
 services:
   # The Dockerfile starts FROM an Antioch engine image, which makes this
