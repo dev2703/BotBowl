@@ -1,6 +1,6 @@
 # Alloy hackathon proposal for B601-RS pin pick-and-place
 
-Can Alloy identify where a pin pick went wrong early enough for an operator to correct it? Can the same recordings tell us how far the arm got and how likely the current policy is to finish? This is a proposed experiment on our custom B601-RS with a side camera and thin SROI grippers. The repository’s [Antioch scenarios](../../src/scenarios.py) currently demonstrate cartpole. The first milestone uses real arm recordings.
+Can Alloy identify where a pin pick went wrong early enough for an operator to correct it? Can the same recordings tell us how far the arm got and how likely the current policy is to finish? This is a proposed experiment on our custom B601-RS with a side camera and thin SROI grippers. The repository’s [Antioch bowling scene](../../src/bowling_scene.py) sets up a table and five 7 in pins from [its configuration](../../config/bowling_scene.yaml), and its `pins_stand` scenario checks that they stand. The first milestone uses real arm recordings.
 
 ## First milestone
 
