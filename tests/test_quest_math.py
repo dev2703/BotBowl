@@ -129,3 +129,41 @@ def test_workspace_clamp():
     mapper = ClutchMapper(workspace_min=(0.2, -0.3, 0.05), workspace_max=(0.65, 0.3, 0.5))
     pos, _ = follow(mapper, line((0, 1, 0), (0, 0.0, -0.5)))
     assert np.allclose(pos, [0.65, 0.0, 0.05], atol=1e-6)
+
+
+def scene_placement(scene_yaw: float) -> np.ndarray:
+    """Rotation the headset page applies to simulator-world vectors to draw them in the XR space."""
+    xr_to_world = np.array([[0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    return rot_y(scene_yaw) @ xr_to_world.T
+
+
+@pytest.mark.parametrize("scene_yaw", [0.0, 0.7, -2.1, math.pi])
+@pytest.mark.parametrize("root_yaw", [0.0, 0.9, -1.3])
+def test_immersive_hand_motion_matches_the_drawn_scene(scene_yaw, root_yaw):
+    # The operator stands inside the scene the headset draws. Moving the hand along a direction
+    # drawn in the room must move the gripper along that same direction of the simulated world,
+    # whichever way the scene is turned and whichever way the head faces.
+    world_move = np.array([0.10, -0.06, 0.04])
+    hand_move = scene_placement(scene_yaw) @ world_move
+    start = np.array([0.2, 1.1, -0.4])
+    mapper = ClutchMapper(world_yaw=-root_yaw, camera_yaw=1.0)
+    head = quat_about("y", 2.5)  # must be ignored while the scene is placed
+    pos, rot = np.array([0.5, 0.0, 0.3]), np.eye(3)
+    for ctrl_pos, ctrl_quat, engaged in line(start, start + hand_move) + [(start + hand_move, IDENTITY, True)] * 60:
+        dpos, _ = mapper.update(engaged, np.array(ctrl_pos), ctrl_quat, head, pos, mat_to_quat(rot), scene_yaw)
+        pos = pos + dpos
+    # The robot base is turned by root_yaw in the world, so base-frame motion is the world motion turned back.
+    assert np.allclose(pos - np.array([0.5, 0.0, 0.3]), rot_z(-root_yaw) @ world_move, atol=1e-6)
+
+
+def test_scene_yaw_none_keeps_the_head_heading_mapping():
+    with_none = ClutchMapper(camera_yaw=0.4)
+    plain = ClutchMapper(camera_yaw=0.4)
+    head = quat_about("y", 0.8)
+    pos = np.array([0.5, 0.0, 0.3])
+    a = b = pos
+    for ctrl_pos, ctrl_quat, engaged in line((0, 1, 0), (0.05, 1.02, -0.08)):
+        da, _ = with_none.update(engaged, np.array(ctrl_pos), ctrl_quat, head, a, IDENTITY, None)
+        db, _ = plain.update(engaged, np.array(ctrl_pos), ctrl_quat, head, b, IDENTITY)
+        a, b = a + da, b + db
+    assert np.allclose(a, b)

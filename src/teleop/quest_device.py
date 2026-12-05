@@ -58,6 +58,7 @@ class QuestDevice(DeviceBase):
         self._mapper = ClutchMapper(
             motion_scale=cfg.motion_scale,
             camera_yaw=cfg.camera_yaw,
+            world_yaw=cfg.world_yaw,
             max_pos_step=cfg.max_pos_step,
             max_rot_step=cfg.max_rot_step,
             workspace_min=cfg.workspace_min,
@@ -70,6 +71,7 @@ class QuestDevice(DeviceBase):
         self._gripper_closed = False
         self._running = cfg.teleoperation_active_default
         self._connected = False
+        self._immersive = False
         # Without a measured pose, pretend the arm reached the last target exactly.
         self._virtual_ee = (np.zeros(3), np.array([0.0, 0.0, 0.0, 1.0]))
 
@@ -140,6 +142,7 @@ class QuestDevice(DeviceBase):
             "age_ms": None if age == float("inf") else round(age * 1000.0),
             "engaged": self._mapper.engaged,
             "gripper": "closed" if self._gripper_closed else "open",
+            "immersive": self._immersive,
         }
 
     def advance(self) -> torch.Tensor:
@@ -152,7 +155,7 @@ class QuestDevice(DeviceBase):
 
         state, age = self._server.latest()
         self._connected = state is not None and age < self.cfg.stale_after_s
-        ctrl_pos = ctrl_quat = head_quat = None
+        ctrl_pos = ctrl_quat = head_quat = scene_yaw = None
         squeeze = trigger = 0.0
         buttons: dict[str, bool] = {}
         if self._connected:
@@ -163,10 +166,14 @@ class QuestDevice(DeviceBase):
             head = state.get("head")
             if head:
                 head_quat = np.asarray(head["quat"], dtype=float)
+            # Present only while the headset draws the scene itself; motion then maps through its placement.
+            if isinstance(state.get("scene_yaw"), (int, float)):
+                scene_yaw = float(state["scene_yaw"])
             squeeze = float(state.get("squeeze", 0.0))
             trigger = float(state.get("trigger", 0.0))
             buttons = {k: bool(v) for k, v in (state.get("buttons") or {}).items()}
 
+        self._immersive = scene_yaw is not None
         self._handle_buttons(buttons)
 
         # Hysteresis keeps a half-pulled trigger from chattering the gripper.
@@ -181,7 +188,7 @@ class QuestDevice(DeviceBase):
         else:
             ee_pos, ee_quat = self._virtual_ee
         engaged = self._running and squeeze > 0.5
-        dpos, drot = self._mapper.update(engaged, ctrl_pos, ctrl_quat, head_quat, ee_pos, ee_quat)
+        dpos, drot = self._mapper.update(engaged, ctrl_pos, ctrl_quat, head_quat, ee_pos, ee_quat, scene_yaw)
         if self._ee_pose_fn is None:
             self._virtual_ee = (self._mapper.target_pos.copy(), mat_to_quat(self._mapper.target_rot))
 
@@ -222,6 +229,8 @@ class QuestDeviceCfg(DeviceCfg):
     """Robot metres per controller metre."""
     camera_yaw: float = 0.0
     """Heading (rad, robot base frame) of the camera the operator watches; forward moves away from it."""
+    world_yaw: float = 0.0
+    """Heading (rad) of world +X in the robot base frame; used when the headset draws the scene in 3D."""
     action_scale: float | Sequence[float] = 0.5
     """The IK action term's ``scale``; commands are divided by it."""
     max_pos_step: float = 0.03

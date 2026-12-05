@@ -3,7 +3,8 @@
 Record demonstrations by driving the simulated arm with a Meta Quest 3 controller while the simulator runs on an Antioch GPU session. The datasets are Isaac Lab HDF5 files in the format `record_demos.py` writes, so Isaac Lab's replay, Mimic annotation and data generation work on them unchanged.
 
 ```text
-Quest 3 browser (WebXR page, passthrough)
+Quest 3 browser (WebXR page, passthrough or VR)
+   │  ▲ scene geometry once, then body poses every step (about 20 KB/s)
    │  controller pose + buttons, ~60 msg/s, a few KB/s
    ▼
    │  USB cable (adb reverse)  or  Wi-Fi (tools/lan_relay.py)
@@ -13,7 +14,8 @@ laptop or Jetson:  antioch service ports --serve   (loopback only)
    ▼
 Antioch session, sim service:  src/teleop/record_quest.py
    ├─ QuestDevice → IK-Rel actions → Isaac Lab env → HDF5 dataset
-   └─ Mission Control stream ──► the laptop screen you watch through passthrough
+   ├─ SceneStream → the 3D scene the headset draws around you
+   └─ Mission Control stream ──► the rendered camera view, on the laptop screen
 ```
 
 ## Why not NVIDIA's CloudXR streaming
@@ -72,7 +74,7 @@ uv run antioch service ports --serve
 ```
 
 5. Open the session's stream in Mission Control on the laptop.
-6. On the Quest, open `http://localhost:8765` (USB) or `http://<laptop-ip>:8765` (Wi-Fi), then press **Enter passthrough**. You can see the laptop screen through the headset, with a small status panel below your view.
+6. On the Quest, open `http://localhost:8765` (USB) or `http://<laptop-ip>:8765` (Wi-Fi), then press **Enter passthrough** or **Enter VR**. You stand inside the simulated scene at full size, with a small status panel below your view. Passthrough draws the scene in your room; VR draws it on a dark floor. See [The 3D view in the headset](#the-3d-view-in-the-headset).
 7. Teleoperate with the right controller:
 
 | Control | Action |
@@ -81,8 +83,10 @@ uv run antioch service ports --serve
 | **Grip** (hold) | Clutch: the gripper follows your hand. Release it to move your hand without moving the arm. |
 | **Trigger** | Close the gripper while pulled. |
 | **B** | Discard this attempt and reset the scene. With `--export_failed` it is saved to `<name>_failed.hdf5`. |
+| **Thumbstick** | Move yourself through the scene, relative to where you look. Click it to return to the starting spot. |
+| **Other thumbstick** | Left and right turn you. Forward and back raise and lower you. |
 
-Face the screen when you squeeze. Pushing your hand toward the screen moves the gripper away from the camera, right moves it right, and up moves it up. Wrist rotation maps one-to-one. A demo ends and saves automatically when the task's success condition holds for `--num_success_steps` steps. The controller buzzes on start, pause, success and reset.
+The gripper moves the way your hand moves in the scene you see, whichever way you face. Wrist rotation maps one-to-one. The thumbsticks are ignored while the grip is held. With `--no_scene`, or when the scene could not be exported, the headset shows only the status panel: watch the Mission Control stream through passthrough and face that screen when you squeeze. Pushing your hand toward the screen then moves the gripper away from the camera, right moves it right, and up moves it up. A demo ends and saves automatically when the task's success condition holds for `--num_success_steps` steps. The controller buzzes on start, pause, success and reset.
 
 8. Stop the recorder with **Ctrl+C** in terminal A. It finishes the current step, writes `*.session.json` and closes the dataset. If terminal A is gone, the recorder can keep running on the session. Stop it from any terminal:
    ```bash
@@ -103,10 +107,30 @@ Useful flags for `record_quest.py`:
 | `--num_demos N` | Stop after N successful demos. |
 | `--motion_scale 0.5` | Finer control: the robot moves half as far as your hand. |
 | `--hand left` | Use the left controller. Also open the page with `?hand=left`. |
-| `--camera_eye X Y Z --camera_target X Y Z` | Move the streamed camera. Controls stay relative to it. |
+| `--camera_eye X Y Z --camera_target X Y Z` | Move the streamed camera. It is also where you start in the headset's 3D view. |
+| `--no_scene` | Do not send the 3D scene to the headset. Controls are then relative to the streamed camera. |
+| `--scene_max_extent 10` | Leave out any part larger than this many metres, such as a ground plane or a sky dome. |
 | `--register my_pkg.tasks` | Import a module that registers extra tasks, such as the B601 ones. |
 | `--step_hz 20` | Environment steps per second. The default is real time, `1 / step_dt`, which is 20 for the Franka stack task. |
 | `--device cuda:0` | Simulate on the GPU pipeline. The default is `cpu`, which is faster for a single environment (see below). |
+
+## The 3D view in the headset
+
+The headset draws the scene itself instead of showing a video. When the recorder starts, `src/teleop/scene_export.py` reads the visible geometry of environment 0 from the USD stage: meshes, cubes, spheres, cylinders, cones and capsules, with their material or display colours. Each part is attached to the rigid body that carries it. The page downloads that once from `/scene.bin`, and every simulation step the recorder sends the pose of each body over the WebSocket. The headset redraws at its own frame rate and blends between the last two poses, so head motion stays smooth whatever the network delay; only the robot's motion is delayed.
+
+The recorder prints one line saying what it sent:
+
+```text
+[quest] headset scene: 41 parts, 182340 triangles, 17 bodies (0 static), 0.7 MB gzipped
+```
+
+What to expect:
+
+- Shading is flat colours with simple lighting. Textures are not sent.
+- Only rigid bodies move. Deformable objects, and bodies the recorder lists as untracked, stay where they were at start.
+- You start at the streamed camera's position, looking the way it looks. Sit or stand so that is comfortable, then adjust with the thumbsticks.
+- The page shows the same scene in a preview you can orbit with the mouse, so you can check it from any browser before putting the headset on.
+- If the export fails, the recorder prints a warning and carries on without the 3D view.
 
 ## Performance
 
@@ -133,8 +157,11 @@ uv run python tools/fake_quest.py --url ws://127.0.0.1:8765/ws   # USB binding; 
 # Headset, no simulator: serve the page from the laptop and print what the controller sends
 uv run python src/teleop/quest_server.py --port 8765
 
-# Pose-mapping unit tests
-uv run --with pytest pytest tests/test_quest_math.py
+# The same, with a small made-up 3D scene (a table, a swinging arm, three cubes) to try the headset view
+uv run python src/teleop/quest_server.py --port 8765 --demo_scene
+
+# Pose-mapping and scene-export unit tests
+uv run --with pytest pytest tests
 ```
 
 Use the second check at home to confirm the Quest browser setup before the venue.

@@ -2,7 +2,9 @@
 Record teleoperated demonstrations with a Meta Quest on an Antioch session.
 
 The Quest only sends controller poses (a few KB/s) through one forwarded TCP
-port; the operator watches the robot in Mission Control's stream. Episodes go
+port. The headset draws the scene itself in 3D from geometry it downloads once
+and body poses sent every step, so the operator stands inside the environment;
+Mission Control's stream shows the same scene on a screen. Episodes go
 to an Isaac Lab HDF5 dataset in the same format as Isaac Lab's
 ``scripts/tools/record_demos.py``, so replay, Mimic annotation and generation
 work unchanged.
@@ -89,6 +91,17 @@ def parse_args() -> argparse.Namespace:
         "--renderer_quality", choices=["performance", "balanced", "quality"], default="performance", help="Stream preset"
     )
     parser.add_argument("--max_seconds", type=float, default=0.0, help="Exit after this long; 0 runs until stopped")
+    parser.add_argument(
+        "--no_scene",
+        action="store_true",
+        help="Do not send the scene to the headset; it then shows only the status panel over passthrough",
+    )
+    parser.add_argument(
+        "--scene_max_extent",
+        type=float,
+        default=10.0,
+        help="Leave geometry larger than this many metres, such as a ground plane, out of the headset scene",
+    )
     return parser.parse_args()
 
 
@@ -229,6 +242,7 @@ def main() -> None:
             hand=args.hand,
             motion_scale=args.motion_scale,
             camera_yaw=camera_yaw,
+            world_yaw=-root_yaw,
             action_scale=arm.cfg.scale,
             sim_device=env.device,
         ),
@@ -323,6 +337,27 @@ def main() -> None:
         previous_handlers[number] = signal.signal(number, request_stop)
 
     reset_env()
+
+    # ---------------------------------------------------------------- the headset's own 3D view
+    scene = None
+    if not args.no_scene:
+        try:
+            from scene_export import SceneStream
+
+            t0 = time.perf_counter()
+            scene = SceneStream(
+                env,
+                view={"eye": list(args.camera_eye), "target": list(args.camera_target)},
+                max_extent=args.scene_max_extent,
+            )
+            server.set_scene(scene.payload, scene.payload_gzip)
+            print(f"[quest] headset scene: {scene.summary()}, exported in {time.perf_counter() - t0:.1f}s")
+            for path in scene.untracked:
+                print(f"[quest] headset scene: {path} has no simulation state to follow; drawn where it was authored")
+        except Exception as error:  # noqa: BLE001 — recording must work without the 3D view
+            scene = None
+            print(f"[quest] WARNING: no 3D scene for the headset ({error!r}); it shows the status panel only")
+
     try:
         with torch.inference_mode():
             while app.is_running() and time.monotonic() < deadline and not stop["requested"]:
@@ -376,6 +411,9 @@ def main() -> None:
                     env.sim.render()
                     timers_ms["render"].add((time.perf_counter() - t0) * 1000.0)
 
+                if scene is not None:
+                    server.broadcast_binary(scene.pose_message())
+
                 now = time.monotonic()
                 while events:
                     server.broadcast(status(events.popleft()))
@@ -390,7 +428,8 @@ def main() -> None:
                         f"in={s['rate_hz']}/s age={s['age_ms']}ms steps/s={s['steps_per_s']}/{step_hz:.0f} "
                         f"step={timers_ms['step']:.0f}ms render={timers_ms['render']:.0f}ms "
                         f"renders/step={renders_per_step:.1f} advance={timers_ms['advance']:.1f}ms "
-                        f"engaged={s['engaged']} gripper={s['gripper']} ok={counts['ok']} failed={counts['failed']} "
+                        f"engaged={s['engaged']} immersive={s['immersive']} gripper={s['gripper']} "
+                        f"ok={counts['ok']} failed={counts['failed']} "
                         f"ee={s['ee']}",
                         flush=True,
                     )

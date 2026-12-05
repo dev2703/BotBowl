@@ -17,6 +17,11 @@ at that moment and points away from the viewing camera. Released, the target
 stays put and the arm holds. Every step the device outputs the remaining
 error between target and measured end-effector pose as a clamped IK-Rel
 delta, so network jitter and arm lag never accumulate into drift.
+
+When the headset draws the scene itself, the operator stands inside it and
+"forward" no longer depends on where they face: the headset reports how it
+placed the simulated world in the room (``scene_yaw``) and hand motion maps
+through that placement, so the gripper moves exactly the way the hand does.
 """
 
 from __future__ import annotations
@@ -165,6 +170,8 @@ class ClutchMapper:
     :param motion_scale: Robot metres per controller metre.
     :param camera_yaw: Heading of the viewing camera in the robot base frame; pushing forward
         moves away from the camera.
+    :param world_yaw: Heading of the world +X axis in the robot base frame (minus the base's yaw
+        in the world). Used only when the headset draws the scene and reports ``scene_yaw``.
     :param max_pos_step: Largest position delta emitted per step, in metres.
     :param max_rot_step: Largest rotation delta emitted per step, in radians.
     :param workspace_min: Optional lower corner of a box the target is kept inside.
@@ -173,6 +180,7 @@ class ClutchMapper:
 
     motion_scale: float = 1.0
     camera_yaw: float = 0.0
+    world_yaw: float = 0.0
     max_pos_step: float = 0.03
     max_rot_step: float = 0.25
     workspace_min: tuple[float, float, float] | None = None
@@ -206,6 +214,19 @@ class ClutchMapper:
 
         return rot_z(self.camera_yaw) @ XR_TO_ROBOT @ rot_y(-head_heading)
 
+    def scene_to_robot(self, scene_yaw: float) -> np.ndarray:
+        """
+        Rotation taking XR vectors to robot-base vectors when the headset draws the scene in the room.
+
+        The headset places the world with ``p_xr = rot_y(scene_yaw) @ XR_TO_ROBOT.T @ p_world + t``,
+        so this is the inverse of that rotation followed by world-to-base.
+
+        :param scene_yaw: The placement's rotation about the XR vertical axis.
+        :return: Rotation matrix.
+        """
+
+        return rot_z(self.world_yaw) @ XR_TO_ROBOT @ rot_y(-scene_yaw)
+
     def update(
         self,
         engaged: bool,
@@ -214,6 +235,7 @@ class ClutchMapper:
         head_quat: np.ndarray | None,
         ee_pos: np.ndarray,
         ee_quat: np.ndarray,
+        scene_yaw: float | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Advance one control step.
@@ -224,6 +246,8 @@ class ClutchMapper:
         :param head_quat: Headset orientation in the XR frame; None treats the operator as facing -Z.
         :param ee_pos: Measured end-effector position in the robot base frame.
         :param ee_quat: Measured end-effector orientation in the robot base frame.
+        :param scene_yaw: How the headset placed the scene (see :meth:`scene_to_robot`); None when the
+            operator watches a screen, which maps motion relative to where they face.
         :return: Position delta (m) and rotation delta (axis-angle, rad), base frame, clamped.
         """
 
@@ -238,8 +262,11 @@ class ClutchMapper:
             ctrl_rot = quat_to_mat(ctrl_quat)
             if not self.engaged:
                 # Rising edge: anchor controller and target together so nothing jumps.
-                heading = xr_heading(head_quat) if head_quat is not None else 0.0
-                self._map = self.xr_to_robot(heading)
+                if scene_yaw is not None:
+                    self._map = self.scene_to_robot(scene_yaw)
+                else:
+                    heading = xr_heading(head_quat) if head_quat is not None else 0.0
+                    self._map = self.xr_to_robot(heading)
                 self._ctrl0_pos, self._ctrl0_rot = ctrl_pos, ctrl_rot
                 self._target0_pos, self._target0_rot = self.target_pos.copy(), self.target_rot.copy()
             self.target_pos = self._target0_pos + self.motion_scale * (self._map @ (ctrl_pos - self._ctrl0_pos))
