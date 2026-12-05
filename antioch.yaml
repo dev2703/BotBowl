@@ -23,8 +23,8 @@ services:
         target: /workspace/project
     ports:
       # Quest teleop: src/teleop/record_quest.py serves the WebXR page and its
-      # WebSocket here. Forward it to the headset's network with
-      # `antioch service ports --bind sim.quest=0.0.0.0:8765` then `--serve`.
+      # WebSocket here. Forwards bind loopback only; docs/teleop/README.md shows
+      # how the headset reaches it over USB (adb reverse) or Wi-Fi (tools/lan_relay.py).
       - name: quest
         port: 8765
         protocol: tcp

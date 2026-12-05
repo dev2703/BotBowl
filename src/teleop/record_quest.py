@@ -12,11 +12,12 @@ On the session (from the repository root):
     uv run antioch service exec --stream -- python src/teleop/record_quest.py \
         --task Isaac-Stack-Cube-Franka-IK-Rel-v0 --dataset_file datasets/quest/franka_stack.hdf5
 
-On the machine next to the headset (laptop or Jetson), forward the port to
-the LAN and open ``http://<that-machine>:8765`` in the Quest browser:
+On the machine next to the headset (laptop or Jetson), forward the port and
+connect the Quest over USB (shown) or Wi-Fi (``tools/lan_relay.py``):
 
-    uv run antioch service ports --bind sim.quest=0.0.0.0:8765
+    uv run antioch service ports --bind sim.quest=127.0.0.1:8765
     uv run antioch service ports --serve
+    adb reverse tcp:8765 tcp:8765        # then open http://localhost:8765 on the Quest
 
 See docs/teleop/README.md for the venue runbook.
 """

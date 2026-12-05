@@ -6,7 +6,9 @@ Record demonstrations by driving the simulated arm with a Meta Quest 3 controlle
 Quest 3 browser (WebXR page, passthrough)
    │  controller pose + buttons, ~60 msg/s, a few KB/s
    ▼
-laptop or Jetson on the same Wi-Fi:  antioch service ports --serve   (0.0.0.0:8765)
+   │  USB cable (adb reverse)  or  Wi-Fi (tools/lan_relay.py)
+   ▼
+laptop or Jetson:  antioch service ports --serve   (loopback only)
    │  Antioch route `sim.quest`
    ▼
 Antioch session, sim service:  src/teleop/record_quest.py
@@ -20,18 +22,33 @@ Isaac Lab 3.0 ships Quest 3 support through Isaac Teleop and CloudXR, which stre
 
 ## One-time setup
 
-1. **Network.** Put the Quest and the relay machine (your laptop or the Jetson) on the same Wi-Fi. Venue and campus Wi-Fi often block device-to-device traffic. Bring a small router if you can.
-2. **Quest browser.** WebXR needs a secure origin. Use one of these:
-   - In the Quest browser, open `chrome://flags`, enable **Insecure origins treated as secure**, add `http://<relay-ip>:8765`, then relaunch the browser.
-   - Or use a USB cable: enable developer mode on the Quest, run `adb reverse tcp:8765 tcp:8765` on the relay, and open `http://localhost:8765` instead. This needs no flag.
-3. **Windows firewall (laptop relay only).** Allow inbound TCP 8765 once, from an administrator PowerShell:
+Do this at home, before the venue. First install the project on the laptop (or the Jetson): clone the repository, `uv sync`, `uv run antioch auth login`.
+
+`antioch service ports` only listens on loopback addresses: it refuses `0.0.0.0` or a LAN IP. So the Quest reaches the forward in one of two ways.
+
+**USB cable (recommended at a venue).** This doesn't depend on the venue's Wi-Fi and needs no browser flag, because `localhost` counts as a secure origin.
+
+1. Enable developer mode on the Quest. This needs a Meta developer account, set up through the Horizon phone app.
+2. Install `adb` on the laptop, from Android platform-tools or Meta Quest Developer Hub.
+3. Bind the route to the port the headset will use. The binding is stored for this checkout.
+   ```bash
+   uv run antioch service ports --bind sim.quest=127.0.0.1:8765
+   ```
+
+**Wi-Fi.**
+
+1. Put the Quest and the laptop on the same network. Venue and campus Wi-Fi often block device-to-device traffic, so bring a small router.
+2. WebXR needs a secure origin. In the Quest browser, open `chrome://flags`, enable **Insecure origins treated as secure**, add `http://<laptop-ip>:8765`, then relaunch the browser.
+3. Allow inbound TCP 8765 once, from an administrator PowerShell (Windows only):
    ```powershell
    New-NetFirewallRule -DisplayName "BotBowl Quest relay" -Direction Inbound -Protocol TCP -LocalPort 8765 -Action Allow -Profile Private
    ```
-4. **Bind the route to the LAN** (stored for this checkout):
+4. Bind the route to a second loopback port. `tools/lan_relay.py` then listens on the network at 8765 and passes traffic to it.
    ```bash
-   uv run antioch service ports --bind sim.quest=0.0.0.0:8765
+   uv run antioch service ports --bind sim.quest=127.0.0.1:8766
    ```
+
+**Dry run (no GPU needed).** Run `uv run python src/teleop/quest_server.py`, open its page on the Quest (`http://<laptop-ip>:8765`, or `http://localhost:8765` after `adb reverse tcp:8765 tcp:8765`), and check that the terminal prints your controller moving. Stop it before a real session, because it uses port 8765.
 
 ## Recording session
 
@@ -39,20 +56,24 @@ Run these from the repository root.
 
 ```bash
 # 1. Start compute. A new session is needed after any antioch.yaml change.
-uv run antioch session new
+#    --idle-timeout keeps it from shutting down during breaks; the default is 15 idle minutes.
+uv run antioch session new --idle-timeout 2h
 
 # 2. Terminal A: start the recorder and stream the viewport to Mission Control
 uv run antioch service exec --stream -- python src/teleop/record_quest.py \
     --task Isaac-Stack-Cube-Franka-IK-Rel-v0 \
     --dataset_file datasets/quest/franka_stack.hdf5 --export_failed
 
-# 3. Terminal B: forward the Quest port to the LAN (keep it running)
+# 3. Terminal B: forward the Quest port to this machine (keep it running)
 uv run antioch service ports --serve
+
+# 4. USB:   adb reverse tcp:8765 tcp:8765       (again after every replug)
+#    Wi-Fi: uv run python tools/lan_relay.py    (terminal C, keep it running; it prints the URL)
 ```
 
-4. Open the session's stream in Mission Control on the laptop.
-5. On the Quest, open `http://<relay-ip>:8765` and press **Enter passthrough**. You can see the laptop screen through the headset, with a small status panel below your view.
-6. Teleoperate with the right controller:
+5. Open the session's stream in Mission Control on the laptop.
+6. On the Quest, open `http://localhost:8765` (USB) or `http://<laptop-ip>:8765` (Wi-Fi), then press **Enter passthrough**. You can see the laptop screen through the headset, with a small status panel below your view.
+7. Teleoperate with the right controller:
 
 | Control | Action |
 |---|---|
@@ -63,11 +84,11 @@ uv run antioch service ports --serve
 
 Face the screen when you squeeze. Pushing your hand toward the screen moves the gripper away from the camera, right moves it right, and up moves it up. Wrist rotation maps one-to-one. A demo ends and saves automatically when the task's success condition holds for `--num_success_steps` steps. The controller buzzes on start, pause, success and reset.
 
-7. Stop the recorder with **Ctrl+C** in terminal A. It finishes the current step, writes `*.session.json` and closes the dataset. If terminal A is gone, the recorder can keep running on the session. Stop it from any terminal:
+8. Stop the recorder with **Ctrl+C** in terminal A. It finishes the current step, writes `*.session.json` and closes the dataset. If terminal A is gone, the recorder can keep running on the session. Stop it from any terminal:
    ```bash
    uv run antioch service exec -- pkill -INT -f '^python src/teleop/record_quest.py'
    ```
-8. Download the data, then release the session:
+9. Download the data, then release the session:
    ```bash
    uv run antioch service cp sim:/workspace/project/datasets/quest/franka_stack.hdf5 ./datasets/quest/franka_stack.hdf5
    uv run antioch service cp sim:/workspace/project/datasets/quest/franka_stack.session.json ./datasets/quest/franka_stack.session.json
@@ -106,8 +127,8 @@ The controller link adds about 200 ms round trip from Australia to us-central, w
 
 ```bash
 # Simulator running, no headset: drive the arm with a scripted controller through the forwarded port
-uv run antioch service ports --bind sim.quest=127.0.0.1:8765 && uv run antioch service ports --serve   # in another terminal
-uv run python tools/fake_quest.py --url ws://127.0.0.1:8765/ws
+uv run antioch service ports --serve   # in another terminal, with either binding above
+uv run python tools/fake_quest.py --url ws://127.0.0.1:8765/ws   # USB binding; for Wi-Fi use the relay's LAN URL
 
 # Headset, no simulator: serve the page from the laptop and print what the controller sends
 uv run python src/teleop/quest_server.py --port 8765
@@ -120,7 +141,7 @@ Use the second check at home to confirm the Quest browser setup before the venue
 
 ## Using the Jetson as the relay
 
-The Jetson can't run the simulator. Isaac Teleop and Isaac Sim need an x86 machine with an RTX GPU. The Jetson can be the always-on relay next to the headset: install `uv`, clone this repository, run `uv sync`, `uv run antioch auth login`, then the same `service ports --bind` and `--serve` commands. This has not been tested on aarch64 yet. If `uv sync` fails there, use the laptop.
+The Jetson can't run the simulator. Isaac Teleop and Isaac Sim need an x86 machine with an RTX GPU. The Jetson can be the always-on relay next to the headset: install `uv`, clone this repository, run `uv sync`, `uv run antioch auth login`, then the same `service ports --bind` and `--serve` commands with the Wi-Fi route, running `tools/lan_relay.py` on the Jetson. The relay uses only the standard library. This has not been tested on aarch64 yet. If `uv sync` fails there, use the laptop.
 
 ## Editing code on Windows: push changes yourself
 
