@@ -8,3 +8,8 @@ dependencies = [
     "alloy-sdk>=0.1.5",
     "antioch-sim[isaac-lab]>=0.6.21",
 ]
+
+[[tool.uv.index]]
+name = "antioch"
+url = "https://packages.antioch.com/simple/"
+

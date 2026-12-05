@@ -26,3 +26,8 @@ data/
 .DS_Store
 .vscode/
 .idea/
+# Local Antioch state and environment caches
+.antioch/
+.uv-cache/
+.mypy_cache/
+.pytest_cache/
