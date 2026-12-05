@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import struct
+import threading
 import time
 from typing import Any
 from uuid import uuid4
@@ -158,6 +159,17 @@ def colored_part(body: int, color: tuple, mesh: tuple, xyz: tuple) -> Part:
     return Part(body, color, points + xyz, triangles.reshape(-1))
 
 
+def button_scene_parts(robot, layout):
+    parts = robot.parts + [colored_part(-1, (0.31, 0.24, 0.17), box_mesh((0.48, 0.34, 0.02)), (0.32, 0, -0.02))]
+    housing = layout["housing_height_in"] * 0.0254
+    radius = layout["head_diameter_mm"] / 2000
+    for index, name in enumerate(BUTTONS):
+        x, y = layout["centres_m"][name]
+        parts.append(colored_part(-1, (0.76, 0.64, 0.24), box_mesh((0.029, 0.027, housing / 2)), (x, y, housing / 2)))
+        parts.append(colored_part(len(robot.links) + index, (0.8, 0.07, 0.04), cylinder_mesh(radius, 0.012), (0, 0, -0.006)))
+    return merge_parts(parts)
+
+
 def controller_pose(pose: Any):
     if not isinstance(pose, dict):
         return None, None
@@ -193,13 +205,8 @@ class ButtonReplay:
         self.travel = self.layout["travel_mm"] / 1000
         self.head_z = self.layout["head_top_m"]
         body_names = self.robot.links + list(BUTTONS)
-        parts = self.robot.parts + [colored_part(-1, (0.31, 0.24, 0.17), box_mesh((0.48, 0.34, 0.02)), (0.32, 0, -0.02))]
-        for index, (x, y) in enumerate(self.centers):
-            housing = self.layout["housing_height_in"] * 0.0254
-            parts.append(colored_part(-1, (0.76, 0.64, 0.24), box_mesh((0.029, 0.027, housing / 2)), (x, y, housing / 2)))
-            parts.append(colored_part(len(self.robot.links) + index, (0.8, 0.07, 0.04), cylinder_mesh(self.radius, 0.012), (0, 0, -0.006)))
         self.scene_id += 1
-        self.server.set_scene(pack_scene(body_names, merge_parts(parts), VIEW, self.scene_id))
+        self.server.set_scene(pack_scene(body_names, button_scene_parts(self.robot, self.layout), VIEW, self.scene_id))
         self.review = uuid4().hex
         self.mode = "review"
         self.error = None
@@ -270,7 +277,7 @@ class ButtonReplay:
         for sample in self.recorded:
             sample["t"] -= start_time
         result = {"episode": self.episode["id"], "frame": self.frame, "target": self.episode["target"],
-                  "contact_model": "geometric", "samples": self.recorded}
+                  "contact_model": "geometric", "layout": self.layout, "samples": self.recorded}
         target = self.output / name
         temporary = target.with_suffix(".tmp")
         temporary.write_text(json.dumps(result), encoding="utf-8")
@@ -352,6 +359,7 @@ def main():
     parser.add_argument("--export", type=Path, help="Export the replay data without camera images")
     parser.add_argument("--output", type=Path, default=Path("datasets/quest/button-corrections"))
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--local-only", action="store_true", help="Save corrections without automatic Antioch uploads")
     args = parser.parse_args()
     episodes = load_recording(args.recording)
     if args.export:
@@ -361,6 +369,14 @@ def main():
     server = ReplayServer(args.recording, args.port)
     replay = ButtonReplay(server, ReBot(ROBOT), episodes, args.output)
     server.start()
+    stop_uploads = threading.Event()
+    uploader = None
+    if not args.local_only:
+        from button_upload import watch
+        layouts = {str(e["id"]): {"target": e["target"], "layout": e["layout"]} for e in episodes}
+        uploader = threading.Thread(target=watch, args=(args.output, layouts, stop_uploads),
+                                    name="button-dataset-upload")
+        uploader.start()
     print(f"[quest] serving {len(episodes)} ReBot episodes on port {args.port}", flush=True)
     try:
         tick = 0
@@ -375,6 +391,9 @@ def main():
         pass
     finally:
         server.stop()
+        stop_uploads.set()
+        if uploader:
+            uploader.join()
 
 
 if __name__ == "__main__":

@@ -7,6 +7,8 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alloy-sdk>=0.1.5",
     "antioch-sim[isaac-lab]>=0.6.21",
+    "filelock>=3.16",
+    "psutil>=6",
 ]
 
 [[tool.uv.index]]
