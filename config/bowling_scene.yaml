@@ -1,0 +1,58 @@
+# BotBowl scene configuration: the table, the pin shape and the pin layout.
+#
+# Read by src/bowling_scene.py at startup; edit and rerun, no code changes.
+# Units are in each key's suffix: _in inches, _m metres, _kg kilograms.
+#
+# Frame: the table is centred on the world origin with its top at height_m.
+# The ball (and the arm) come from -x, so the front row has the smaller x.
+
+simulation:
+  physics_hz: 120
+
+table:
+  size_m: [1.2, 0.8, 0.75]          # x (length), y (width), z (height of the top)
+  color: [0.55, 0.38, 0.22]         # RGB 0..1
+  static_friction: 0.6
+  dynamic_friction: 0.5
+
+pin:
+  # Measured on the physical pin.
+  height_in: 7.0
+  base_diameter_in: 2.0             # flat contact disc at the bottom
+  belly_circumference_in: 8.5       # widest point, measured around
+  neck_circumference_in: 3.5        # narrowest point, measured around
+
+  # Where the profile's features sit, as a fraction of height from the base.
+  # Defaults follow a regulation pin's proportions (belly 4.5 of 15 in,
+  # neck 10 of 15 in, head 13.5 of 15 in).
+  belly_height_fraction: 0.30
+  neck_height_fraction: 0.667
+  head_height_fraction: 0.90
+  head_to_neck_ratio: 1.42          # head diameter / neck diameter (regulation 2.55 / 1.80)
+
+  # A regulation pin (15 in, 1.53 kg) scaled by volume to 7 in is ~0.155 kg.
+  mass_kg: 0.155
+  # convexDecomposition keeps the waist concave so pins collide like pins;
+  # convexHull is cheaper but fills in the neck.
+  collision_approximation: convexDecomposition
+  static_friction: 0.5
+  dynamic_friction: 0.4
+  restitution: 0.3
+
+  segments: 48                      # facets around the axis
+  color: [0.96, 0.95, 0.92]
+  stripe_color: [0.80, 0.08, 0.08]
+  # Red neck bands, as [start, end] fractions of height.
+  stripes: [[0.60, 0.625], [0.70, 0.725]]
+
+layout:
+  # Pins per row, front row first. A row one shorter than the row before it
+  # sits in that row's gaps, every pin one spacing from its neighbours.
+  rows: [3, 2]
+  # Centre to centre. Regulation is 12 in for a 15 in pin; scaled to 7 in.
+  spacing_in: 5.6
+  front_row_x_m: 0.20
+
+camera:
+  eye_m: [-0.40, -0.55, 1.20]
+  target_m: [0.26, 0.0, 0.83]
