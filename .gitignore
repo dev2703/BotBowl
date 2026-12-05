@@ -18,6 +18,8 @@ logs/
 outputs/
 checkpoints/
 data/
+datasets/
+*.hdf5
 *.mcap
 *.bag
 *.usd.tmp
