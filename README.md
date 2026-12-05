@@ -6,6 +6,22 @@ The custom B601-RS is available as a fixed-base PhysX USD and a portable URDF. I
 
 For the Alloy hackathon, start with the [B601-RS pin pick-and-place proposal](docs/alloy-hackathon/README.md). It describes how to use side-camera video and hardware telemetry to find correction points, label task progress, and evaluate a policy update.
 
+## Button pressing baseline
+
+The B601-RS button dataset contains 88 single-attempt episodes with both cameras and seven encoder angles. Take 010 supplies 32 training attempts and one miss reserved for review. Take 009 is the eight-episode holdout. The dataset is pinned at `datasets/button-press`. [Public dataset](https://huggingface.co/datasets/thehanazhang/b601-button-press-pi05/tree/7d36436053fc48d496fdac2ca55f3c7d2cf1b771) · [Train π0.5 on Modal B200](training/README.md)
+
+## Local capture and labelling UI
+
+Start with the [local rig handover](HANDOVER.md) for the last verified hardware state, the first supervised take, and recovery from encoder timeouts.
+
+On the rig Mac, run `studio/launch.command` and open [BotBowl Studio](http://127.0.0.1:8765). It uses the existing B601-RS teaching installation at `~/b601 RS`, its MotorBridge/Pinocchio Python environment, and the two external USB cameras. To use another installation, set `BOTBOWL_RIG` and, if needed, `BOTBOWL_PYTHON`. The launcher compiles the camera helper with Swift and installs the MCAP writer locally using `uv` on first launch.
+
+1. In **Capture**, check both views and enter the dataset label. Camera roles are assigned by USB device ID. Override `BOTBOWL_WRIST_ID` and `BOTBOWL_SIDE_ID` before launch if the mounts or ports change.
+2. Support the arm and switch on **Gravity compensation**. The six arm axes use the rig’s teaching gravity model. The gripper is hand-guided passively and its encoder is recorded. Click **Record episode**, demonstrate the task, then click **Finish episode**. Assistance stays on between takes. Support the arm before switching it off. Closing the server or losing the operator heartbeat for ten seconds releases assistance.
+3. In **Episode library**, scrub through both camera frames and the seven joint readings. Set the outcome, failure mode, notes, and phase markers. Each phase starts at its marked frame. Click **Save labels** and use **Export MCAP** to download the labelled episode for Alloy.
+
+Episodes are numbered automatically and stored under `data/botbowl/episode-000001/` and subsequent directories. Each contains `encoders.csv`, timestamped camera references to JPEGs in `wrist/` and `side/`, and `episode.json` with the labels. The recorder targets 20 paired samples per second. The CSV preserves actual timestamps for the encoder sweep and each camera frame. All seven measured angles are saved in degrees to one decimal place. The gravity controller uses the original unrounded readings.
+
 ---
 
 ## Project Focus
@@ -47,7 +63,7 @@ The [Seeed Studio reBot Arm B601](https://www.seeedstudio.com/) is an open-sourc
 - **Python 3.12** (required by both `antioch-sim` and `alloy-sdk`)
 - **[uv](https://docs.astral.sh/uv/)** package manager
 - An **Antioch** account (for cloud simulation sessions)
-- An **Alloy Robotics** account and API key (for mission logging & replay)
+- Access to the **Alloy Agent Platform** for mission upload, replay, and agent chat. Programmatic Storage uploads also require an SDK API key.
 
 ### 1. Clone and Install Dependencies
 
@@ -74,7 +90,7 @@ Copy the example environment file and add your credentials:
 cp .env.example .env
 ```
 
-Edit `.env` with your Alloy Robotics credentials:
+For Storage SDK uploads, edit `.env` with your Alloy Robotics credentials:
 
 ```bash
 export ALLOY_API_KEY="ak_..."
@@ -124,7 +140,7 @@ Alloy Robotics stores and visualizes both simulated rollouts and real-world B601
 
 ### Agentic / MCP Integration (Optional)
 
-You can connect coding assistants (Claude Code, Cursor, Codex, etc.) to Alloy via MCP to query mission storage via SQL, inspect failed pin-setup/knockdown episodes, and summarize policy regressions directly from your editor.
+For browser sign-in, a first mission, and the optional Codex MCP connection, follow the [BotBowl Alloy agent setup](docs/alloy-hackathon/README.md#set-up-the-alloy-agent).
 
 ---
 

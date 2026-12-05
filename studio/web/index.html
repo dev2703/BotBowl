@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BotBowl Studio</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script src="/assets/studio.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <div class="brand">
+          <span class="ball"><i></i></span>BotBowl <b>Studio</b>
+        </div>
+        <nav aria-label="Studio">
+          <button id="captureTab" class="selected">Capture</button
+          ><button id="libraryTab">Episode library</button>
+        </nav>
+        <span id="hardware" class="pill"><i></i>Connecting</span>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="alert" role="alert" hidden></div>
+      <section id="capture">
+        <div class="title">
+          <div>
+            <p class="kicker">B601-RS / HAND TEACHING</p>
+            <h1>Data collection</h1>
+          </div>
+          <span class="session mono" id="sessionState">Standby</span>
+        </div>
+        <div class="layout">
+          <div class="left">
+            <section class="panel monitor">
+              <div class="paneltop">
+                <h2>Camera feeds</h2>
+                <span id="cameraCount" class="meta">Connecting</span>
+              </div>
+              <div class="feeds" id="liveFeeds"></div>
+            </section>
+            <section class="panel">
+              <div class="paneltop">
+                <h2>Joint encoders</h2>
+                <span class="meta">Degrees · 0.1°</span>
+              </div>
+              <div class="encoders" id="liveAngles"></div>
+            </section>
+          </div>
+          <aside class="panel console">
+            <div class="paneltop">
+              <h2>Recording</h2>
+              <span class="lamp" id="recLamp"></span>
+            </div>
+            <div class="controls">
+              <div class="hero">
+                <div>
+                  <span class="eyelabel">Episode</span>
+                  <div class="number" id="epNum">001</div>
+                </div>
+                <div class="elapsed">
+                  <span class="eyelabel">Elapsed</span
+                  ><strong class="mono" id="elapsed">00:00</strong>
+                </div>
+              </div>
+              <label
+                >Dataset label<input
+                  id="dataset"
+                  maxlength="96"
+                  value="Bowling pins"
+              /></label>
+              <div class="assistance">
+                <div>
+                  <strong>Gravity compensation</strong
+                  ><small id="gravityStatus">Off</small>
+                </div>
+                <button
+                  id="gravity"
+                  class="toggle"
+                  role="switch"
+                  aria-checked="false"
+                  aria-label="Gravity compensation"
+                >
+                  <span></span>
+                </button>
+              </div>
+              <p class="hint" id="guide">
+                Support the arm when switching assistance. Losing the console
+                connection for 10 seconds turns assistance off.
+              </p>
+              <button id="record" class="primary" disabled>
+                <span class="recIcon"></span
+                ><span id="recText">Record episode</span>
+              </button>
+              <div class="footnote" id="frameCount">0 recorded frames</div>
+            </div>
+          </aside>
+        </div>
+        <section class="panel recent">
+          <div class="paneltop">
+            <h2>Recent episodes</h2>
+            <button class="link" id="viewAll">Open library ↗</button>
+          </div>
+          <div id="recents"></div>
+        </section>
+      </section>
+      <section id="library" hidden>
+        <div class="title">
+          <div>
+            <p class="kicker">B601-RS / DATASET LABELLING</p>
+            <h1>Episode library</h1>
+          </div>
+          <span class="session mono" id="libraryCount"></span>
+        </div>
+        <div class="librarylayout">
+          <aside class="panel list">
+            <div class="paneltop"><h2>Episodes</h2></div>
+            <div id="episodeList"></div>
+          </aside>
+          <section class="panel review" id="review">
+            <div class="empty">
+              Choose a recorded episode to review its frames and labels.
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+    <template id="reviewTemplate"
+      ><div class="paneltop">
+        <h2 id="reviewTitle"></h2>
+        <a class="link" id="export">Export MCAP ↓</a>
+      </div>
+      <div class="reviewbody">
+        <div class="feeds" id="reviewFeeds"></div>
+        <div class="scrub">
+          <button class="small" id="prev" aria-label="Previous frame">‹</button
+          ><input
+            type="range"
+            id="scrubber"
+            min="0"
+            value="0"
+            aria-label="Review frame"
+          /><button class="small" id="next" aria-label="Next frame">›</button
+          ><span class="mono" id="cursor"></span>
+        </div>
+        <div class="encoders" id="frameAngles"></div>
+        <div class="two">
+          <label>Dataset label<input id="reviewDataset" maxlength="96" /></label
+          ><label
+            >Outcome<select id="outcome">
+              <option>Unlabelled</option>
+              <option>Success</option>
+              <option>Failure</option>
+              <option>Partial</option>
+            </select></label
+          >
+        </div>
+        <div class="two">
+          <label
+            >Failure mode<input
+              id="failure"
+              maxlength="128"
+              placeholder="e.g. Empty grasp" /></label
+          ><label
+            >Phase at selected frame<span class="inline"
+              ><select id="phase">
+                <option>Approach</option>
+                <option>Grasp</option>
+                <option>Lift</option>
+                <option>Carry</option>
+                <option>Release</option>
+                <option>Settled</option>
+                <option>Dropped</option>
+                <option>Unknown</option></select
+              ><button class="small" id="mark">Mark</button></span
+            ></label
+          >
+        </div>
+        <div id="markers"></div>
+        <label
+          >Notes<textarea
+            id="notes"
+            maxlength="4000"
+            rows="2"
+            placeholder="What happened in this attempt?"
+          ></textarea>
+        </label>
+        <div class="save">
+          <span id="saved" role="status"></span
+          ><button id="saveLabels" class="primary">Save labels</button>
+        </div>
+      </div></template
+    >
+  </body>
+</html>

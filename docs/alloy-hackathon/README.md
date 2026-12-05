@@ -8,6 +8,31 @@ Pick one pin from varied starting positions and orientations and place it in a f
 
 Start with a clean pick, an empty grasp, and a pick that lifts then slips, when available. Open the first two side by side in Alloy Replay. The milestone is a reviewer being able to follow Alloy’s suggested timestamp to the original dataset frame and identify a feasible correction there.
 
+## Set up the Alloy agent
+
+1. **Open the hackathon workspace.** Sign in to the [Alloy app](https://aus.usealloy.ai/) and select the organisation for BotBowl. Open **Missions**, choose the sample mission if available, and click **Ask AI**. Ask for one observable event with a timestamp, then open the cited moment in Replay. If Missions is missing, confirm the selected organisation and ask the hackathon’s Alloy team to check Agent Platform access. [Agent Platform quickstart](https://docs.usealloy.ai/docs/agent-platform/getting-started)
+2. **Try two B601-RS episodes.** In **Missions → Upload**, upload one episode’s MCAP at a time. Alloy groups files submitted together into one mission. Use each episode ID as its mission title and include the checkpoint ID in the description. Once both missions are ready to query, give the agent both IDs. [Mission upload guide](https://docs.usealloy.ai/docs/agent-platform/getting-started)
+3. **Verify the evidence.** Ask: “For each episode, find the first gripper close. Did the pin rise with the jaws? Give the mission ID, timestamp, source frame index if recorded, and a Replay link. Flag any view where the pin is obscured.” Check the returned frame against the side camera and gripper trace before using it as a correction point.
+
+### Optional Codex connection
+
+To query missions from Codex, register Alloy’s MCP server and approve the browser sign-in for the hackathon organisation. If Alloy gave the team a dedicated sign-in address, use that host with `/mcp`. The `ALLOY_API_KEY` in this repo’s `.env.example` is for the Storage SDK. The MCP connection uses browser OAuth. [Alloy’s coding-agent setup](https://docs.usealloy.ai/docs/integrations/coding-agents)
+
+```sh
+codex mcp add alloy --url https://aus.usealloy.ai/mcp
+codex mcp login alloy
+```
+
+To check access, ask Codex to use Alloy to find one of the uploaded episode IDs and return its mission link. If Alloy only exposes file and SQL tools, confirm the organisation selected at sign-in and its Agent Platform access. [Alloy connection checks](https://docs.usealloy.ai/docs/get-started/alloy-for-agents)
+
+## Training, checkpoint validation, and inference
+
+Hana has offered to use her Modal account for policy training and her Dreamscale Labs account for inference during the hackathon.
+
+1. **Train on Modal.** Save the policy checkpoint with its dataset revision, side-camera preprocessing, joint and gripper action definitions, and normalization statistics.
+2. **Try validating the checkpoint in Antioch.** Once the simulated B601-RS has the side-camera view and thin gripper geometry, run the checkpoint on the reserved pin layouts and record successful placements out of attempts.
+3. **Serve the checkpoint on Dreamscale Labs.** Use the same preprocessing and action definitions as training. Record the checkpoint ID with each hardware episode so Alloy can trace a failure back to the policy that produced it.
+
 ## Record once for replay and training
 
 | Record | Why it matters |
