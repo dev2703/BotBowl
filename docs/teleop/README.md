@@ -134,6 +134,14 @@ What to expect:
 
 ## Rewind a failure and record a correction
 
+### Floating controls on Quest
+
+Point the left controller at a panel until its border lights up. Hold the left grip to move or rotate it, then release to leave it in the room. Click the secondary controller's thumbstick to bring the panels back in front of you. Use the left trigger to select a failure from the queue or choose **Take over** or **Skip** during review. The right grip continues to drive the arm in the default right-handed setup.
+
+For the recorded ReBot button scenario, put the run's `data.parquet` and `episodes.json` in the same directory and run `uv run python src/teleop/replay_button.py path/to/data.parquet`. Forward port 8765 over USB as above. The replay opens episode 1000 at its recorded intervention frame. The side-camera panel shows the original selected frame and the target panel shows the modeled button travel. Takeover uses the ReBot URDF and geometric contact. A press through 90% of the target's travel saves a correction in `datasets/quest/button-corrections/`.
+
+### Isaac Lab recorder
+
 Start the Quest recorder with recovery enabled and connect through the same Quest port. If the headset has no 3D scene, keep the Mission Control stream visible through passthrough.
 
 ```bash

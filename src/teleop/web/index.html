@@ -73,6 +73,7 @@ above shows the same scene here; drag to orbit, scroll to zoom. Without a 3D sce
 showing the Mission Control stream when you squeeze. Use <code>?hand=left</code> for the left controller.</p>
 </main>
 
+<script src="/operator-panels.js"></script>
 <script>
 "use strict";
 const params = new URLSearchParams(location.search);
@@ -336,11 +337,6 @@ function initGl() {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-w, -h, 0, 1,  w, -h, 1, 1,  -w, h, 0, 0,  w, h, 1, 0]), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
   gl.bindVertexArray(null);
-  hudGl.texture = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, hudGl.texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
   // Scene: flat-shaded triangles, lit in simulator coordinates (+Z up). Face normals come from
   // screen-space derivatives, so the meshes need no normals and the download stays small.
@@ -553,7 +549,6 @@ function locomote(dt, head, stick, otherStick) {
 }
 
 // ------------------------------------------------------------------ WebXR
-const PANEL_OFFSET = (() => { const m = new Float32Array(IDENTITY); m[13] = -0.16; m[14] = -0.7; return m; })();
 const MARKER_SCALE = new Float32Array([0.035, 0, 0, 0,  0, 0.035, 0, 0,  0, 0, 0.09, 0,  0, 0, 0, 1]);
 
 function poseOf(pose) {
@@ -574,8 +569,14 @@ async function enterXr(mode) {
   let lastSend = 0, lastTime = 0, lastSeek = 0, verticalHeld = false;
   let previous = { a: false, b: false, stick: false, otherStick: false };
   const consumed = { a: false, b: false };
+  const panels = makeOperatorPanels(), panelHand = {};
+  let lastPanelPaint = -Infinity, lastHit = null;
+  refSpace.addEventListener("reset", () => { panels[0].model = null; panelHand.held = null; });
   xrSession = session; placed = false;
-  session.addEventListener("end", () => { activeSource = null; xrSession = null; });
+  session.addEventListener("end", () => {
+    activeSource = null; xrSession = null;
+    for (const p of panels) gl.deleteTexture(p.texture);
+  });
 
   session.requestAnimationFrame(function onFrame(time, frame) {
     session.requestAnimationFrame(onFrame);
@@ -591,7 +592,15 @@ async function enterXr(mode) {
     const gamepad = activeSource?.gamepad, otherGamepad = otherSource?.gamepad;
     const btn = (index) => !!gamepad?.buttons[index]?.pressed;
     const buttons = { a: btn(4), b: btn(5), stick: btn(3), otherStick: !!otherGamepad?.buttons[3]?.pressed };
-    const squeeze = gamepad?.buttons[1]?.value ?? 0;
+    const shown = visiblePanels(panels);
+    const left = HAND === "left" ? activeSource : otherSource?.handedness === "left" ? otherSource : null;
+    const leftGrip = left?.gripSpace && frame.getPose(left.gripSpace, refSpace);
+    const ray = left?.targetRaySpace && frame.getPose(left.targetRaySpace, refSpace);
+    if (viewer && (!panels[0].model || (buttons.otherStick && !previous.otherStick))) placePanels(panels, viewer.transform.matrix);
+    const hit = updatePanelHand(panelHand, panels[0].model ? shown : [], leftGrip?.transform.matrix,
+      ray?.transform.matrix, !!left?.gamepad.buttons[1]?.pressed, !!left?.gamepad.buttons[0]?.pressed);
+    const usingLeftUI = panelHand.held || (hit && panelHand.trigger);
+    const squeeze = HAND === "left" && usingLeftUI ? 0 : gamepad?.buttons[1]?.value ?? 0;
     const head = poseOf(viewer);
     const grip = activeSource && activeSource.gripSpace ? frame.getPose(activeSource.gripSpace, refSpace) : null;
     const x = gamepad?.axes[2] ?? 0, y = gamepad?.axes[3] ?? 0;
@@ -628,7 +637,7 @@ async function enterXr(mode) {
         (!reviewing && !openLatest && buttons.stick && !previous.stick);
       if (!placed || (recenter && squeeze <= 0.5)) placeScene(head);
       // Keep placement steady while clutched. During review the active stick controls the timeline.
-      if (squeeze <= 0.5) {
+      if (squeeze <= 0.5 && !usingLeftUI) {
         locomote(dt, head, reviewing ? [0, 0] : [x, y], [otherGamepad?.axes[2] ?? 0, otherGamepad?.axes[3] ?? 0]);
       }
     }
@@ -643,7 +652,7 @@ async function enterXr(mode) {
         type: "state", t: performance.now(), hand: HAND,
         ctrl: poseOf(grip),
         head,
-        trigger: gamepad?.buttons[0]?.value ?? 0,
+        trigger: HAND === "left" && usingLeftUI ? 0 : gamepad?.buttons[0]?.value ?? 0,
         squeeze,
         buttons: { a: buttons.a && !consumed.a, b: buttons.b && !consumed.b, stick: buttons.stick },
         scene_yaw: immersed ? place.yaw : null,
@@ -669,24 +678,30 @@ async function enterXr(mode) {
       }
     }
 
-    if (statusDirty) {
-      drawHud(); statusDirty = false;
-      gl.bindTexture(gl.TEXTURE_2D, hudGl.texture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, hud);
+    if (statusDirty || hit?.panel !== lastHit || (hit && time - lastPanelPaint > 65)) {
+      for (const panel of shown) paintPanel(panel, hit, panelHand.held);
+      statusDirty = false; lastHit = hit?.panel; lastPanelPaint = time;
     }
     gl.useProgram(hudGl.program);
     gl.disable(gl.DEPTH_TEST);  // the panel stays readable even with scene geometry in front of it
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.bindVertexArray(hudGl.vao);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, hudGl.texture);
     gl.uniform1i(hudGl.uTex, 0);
-    const model = mul(viewer.transform.matrix, PANEL_OFFSET);
     for (const view of viewer.views) {
       const vp = layer.getViewport(view);
       gl.viewport(vp.x, vp.y, vp.width, vp.height);
-      gl.uniformMatrix4fv(hudGl.uMvp, false, mul(view.projectionMatrix, mul(view.transform.inverse.matrix, model)));
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const vpMatrix = mul(view.projectionMatrix, view.transform.inverse.matrix);
+      for (const panel of shown) {
+        const model = new Float32Array(panel.model);
+        for (let i = 0; i < 3; i++) {
+          model[i] *= panel.width / 0.40;
+          model[4+i] *= panel.height / 0.16;
+        }
+        gl.bindTexture(gl.TEXTURE_2D, panel.texture);
+        gl.uniformMatrix4fv(hudGl.uMvp, false, mul(vpMatrix, model));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
     }
     gl.bindVertexArray(null);
   });
