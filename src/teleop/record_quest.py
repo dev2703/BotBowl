@@ -62,6 +62,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num_demos", type=int, default=0, help="Stop after this many successes; 0 runs until stopped")
     parser.add_argument("--num_success_steps", type=int, default=10, help="Consecutive success steps that end a demo")
     parser.add_argument("--export_failed", action="store_true", help="Also save reset attempts to <dataset>_failed.hdf5")
+    parser.add_argument("--episode_recovery", action="store_true", help="Pause on failure and enable rewind and takeover")
+    parser.add_argument("--recovery_source", type=Path, help="Also review a previous failed HDF5 dataset for this task")
     parser.add_argument(
         "--step_hz",
         type=float,
@@ -137,6 +139,8 @@ def main() -> None:
     """
 
     args = parse_args()
+    args.episode_recovery |= args.recovery_source is not None
+    args.export_failed |= args.episode_recovery
     antioch.start_simulation(antioch.SimulationConfig(renderer_quality=args.renderer_quality))
 
     import gymnasium as gym
@@ -144,6 +148,7 @@ def main() -> None:
     from isaacsim.core.utils.viewports import set_camera_view
 
     import isaaclab_tasks  # noqa: F401 — registers the stock tasks
+    from isaaclab.envs.mdp.actions.binary_joint_actions import BinaryJointAction
     from isaaclab.envs.mdp.actions.task_space_actions import DifferentialInverseKinematicsAction
     from isaaclab.envs.mdp.recorders.recorders_cfg import ActionStateRecorderManagerCfg
     from isaaclab.managers import DatasetExportMode
@@ -158,12 +163,22 @@ def main() -> None:
     from quest_device import QuestDevice, QuestDeviceCfg
     from quest_math import quat_to_mat, view_yaw
 
-    dataset = Path(args.dataset_file)
-    dataset.parent.mkdir(parents=True, exist_ok=True)
-    if dataset.exists():
-        # The recorder creates a fresh file, so never point it at earlier demos.
-        dataset = dataset.with_name(f"{dataset.stem}_{time.strftime('%Y%m%d-%H%M%S')}{dataset.suffix}")
+    original = Path(args.dataset_file).with_suffix(".hdf5")
+    original.parent.mkdir(parents=True, exist_ok=True)
+    dataset = original
+    attempt = 0
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    # Either half of a previous recording may have been copied or removed independently.
+    while any(path.exists() for path in (
+        dataset, dataset.with_name(f"{dataset.stem}_failed.hdf5"),
+        dataset.with_suffix(".session.json"), dataset.with_suffix(".corrections.jsonl"),
+    )):
+        attempt += 1
+        serial = f"_{attempt}" if attempt > 1 else ""
+        dataset = original.with_name(f"{original.stem}_{stamp}{serial}.hdf5")
+    if dataset != original:
         print(f"[quest] {args.dataset_file} exists; writing to {dataset} instead")
+    failed_dataset = dataset.with_name(f"{dataset.stem}_failed.hdf5")
 
     # ---------------------------------------------------------------- environment, as record_demos.py configures it
     env_cfg = parse_env_cfg(args.task, device=args.device, num_envs=1)
@@ -211,6 +226,15 @@ def main() -> None:
         raise SystemExit(
             f"[quest] expected 7 actions (6 IK-Rel + 1 gripper), the task has {env.action_manager.total_action_dim}"
         )
+    if args.episode_recovery and (
+        getattr(env.scene, "rigid_object_collections", {}) or getattr(env.scene, "surface_grippers", {})
+        or getattr(env.scene, "deformable_objects", {})
+    ):
+        raise SystemExit("[quest] episode recovery currently supports articulations and individual rigid objects.")
+    if args.episode_recovery:
+        terms = env.action_manager.active_terms
+        if len(terms) != 2 or terms[0] != args.arm_term or not isinstance(env.action_manager.get_term(terms[1]), BinaryJointAction):
+            raise SystemExit("[quest] episode recovery expects the IK action followed by a binary joint gripper.")
 
     def ee_pose():
         pos, quat = arm._compute_frame_pose()  # the exact frame the IK term applies deltas to
@@ -235,6 +259,17 @@ def main() -> None:
         ee_pose_fn=ee_pose,
     )
     server = device.server
+    recovery = None
+    if args.episode_recovery:
+        from episode_recovery import EpisodeRecovery
+
+        try:
+            recovery = EpisodeRecovery(env, device, dataset, args.recovery_source)
+        except (OSError, ValueError, KeyError) as error:
+            env.close()
+            server.stop()
+            antioch.application().close()
+            raise SystemExit(f"[quest] could not open recovery archive: {error}") from error
     print(f"[quest] serving the Quest page and WebSocket on port {args.port}")
     print(f"[quest] {device}")
 
@@ -260,8 +295,8 @@ def main() -> None:
     device.add_callback("STOP", on_stop)
     device.add_callback("RESET", on_reset)
 
-    def episode_has_data() -> bool:
-        return not env.recorder_manager.get_episode(0).is_empty()
+    def episode_has_actions() -> bool:
+        return "actions" in env.recorder_manager.get_episode(0).data
 
     def reset_env() -> None:
         env.sim.reset()
@@ -275,6 +310,20 @@ def main() -> None:
             [0], torch.tensor([[success]], dtype=torch.bool, device=env.device)
         )
         env.recorder_manager.export_episodes([0])
+
+    def review_failure(reason: str) -> None:
+        if recovery is None:
+            return
+        index = env.recorder_manager.exported_failed_episode_count() - 1
+        name = f"demo_{index}"
+        recovery.finish_correction(failed_dataset, name, success=False)
+        try:
+            recovery.detected_failure(name, reason)
+        except (ValueError, OSError, KeyError) as error:
+            recovery.error = f"Could not restore failure: {error}"
+            print(f"[quest] {recovery.error}", flush=True)
+            return
+        events.append("failure")
 
     step_times: deque[float] = deque(maxlen=60)
     timers_ms = {"advance": Ema(), "step": Ema(), "render": Ema()}
@@ -290,6 +339,8 @@ def main() -> None:
             "ee": [round(float(v), 4) for v in ee_pose()[0]],
             "event": event,
             "failed_saved": args.export_failed,
+            "recovery": recovery.status() if recovery else None,
+            "has_actions": episode_has_actions(),
             **counts,
             **device.telemetry(),
         }
@@ -326,12 +377,48 @@ def main() -> None:
     try:
         with torch.inference_mode():
             while app.is_running() and time.monotonic() < deadline and not stop["requested"]:
+                commands = server.recovery_commands()
+                was_reviewing = recovery is not None and recovery.reviewing
+                restart_requested = False
+                if recovery:
+                    for command in commands:
+                        try:
+                            restart_requested |= recovery.command(
+                                command, has_actions=episode_has_actions(), reset=reset_env
+                            )
+                        except (ValueError, OSError, KeyError) as error:
+                            recovery.error = str(error)
+                        last_status = 0.0
+
                 t0 = time.perf_counter()
-                action = device.advance()
+                action = device.advance(allow_buttons=not (was_reviewing or (recovery and recovery.reviewing)))
                 timers_ms["advance"].add((time.perf_counter() - t0) * 1000.0)
+                if restart_requested and device.tracked:
+                    device.set_running(True)
+                    on_start()
 
                 rendered = False
-                if device.running:
+                if recovery and recovery.correcting and device.running and not device.tracked:
+                    device.set_running(False)
+                    device.prepare_takeover(device.gripper_closed)
+                    events.append("tracking_lost")
+                if flags["reset"]:
+                    flags["reset"] = False
+                    has_actions = episode_has_actions()
+                    if has_actions:
+                        if args.export_failed:
+                            export_current(False)
+                        counts["failed"] += 1
+                    events.append("reset")
+                    print(f"[quest] reset by operator; counts {counts}")
+                    success_steps = 0
+                    reset_env()
+                    if has_actions:
+                        review_failure("Marked by operator")
+                    elif recovery and recovery.correcting:
+                        device.set_running(False)
+                        recovery.clear_selection()
+                elif device.running:
                     renders_before = renders["count"]
                     t0 = time.perf_counter()
                     _, _, terminated, truncated, _ = env.step(action.unsqueeze(0).repeat(env.num_envs, 1))
@@ -348,28 +435,23 @@ def main() -> None:
                         device.reset()
                         events.append("reset")
                         print(f"[quest] the task ended the attempt; counts {counts}")
+                        review_failure("Task termination" if bool(terminated[0]) else "Task time limit")
+                        if recovery:
+                            rendered = False
                     elif success_term is not None and bool(success_term.func(env, **success_term.params)[0]):
                         success_steps += 1
                         if success_steps >= args.num_success_steps:
                             export_current(True)
                             counts["ok"] += 1
+                            if recovery:
+                                index = env.recorder_manager.exported_successful_episode_count() - 1
+                                recovery.finish_correction(dataset, f"demo_{index}", success=True)
                             events.append("success")
                             print(f"[quest] success: {counts['ok']} demo(s) saved")
                             success_steps = 0
                             reset_env()
                     else:
                         success_steps = 0
-
-                if flags["reset"]:
-                    flags["reset"] = False
-                    if episode_has_data():
-                        if args.export_failed:
-                            export_current(False)
-                        counts["failed"] += 1
-                    events.append("reset")
-                    print(f"[quest] reset by operator; counts {counts}")
-                    success_steps = 0
-                    reset_env()
 
                 if not rendered:
                     t0 = time.perf_counter()
@@ -403,10 +485,15 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        if recovery and recovery.correcting and episode_has_actions():
+            export_current(False)
+            index = env.recorder_manager.exported_failed_episode_count() - 1
+            recovery.finish_correction(failed_dataset, f"demo_{index}", success=False)
+            counts["failed"] += 1
         summary = {
             "task": args.task,
             "dataset_file": str(dataset),
-            "failed_file": str(dataset.with_name(dataset.stem + "_failed.hdf5")) if args.export_failed else None,
+            "failed_file": str(failed_dataset) if args.export_failed else None,
             "successful": counts["ok"],
             "failed": counts["failed"],
             "failed_saved": args.export_failed,
@@ -414,6 +501,9 @@ def main() -> None:
             "wall_seconds": round(time.monotonic() - started, 1),
             "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
+        if recovery:
+            summary["successful_corrections"] = recovery.saved
+            summary["corrections_file"] = str(recovery.lineage_path) if recovery.lineage_path.exists() else None
         dataset.with_suffix(".session.json").write_text(json.dumps(summary, indent=2))
         print(f"[quest] summary: {json.dumps(summary)}", flush=True)
         env.close()

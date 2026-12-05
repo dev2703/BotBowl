@@ -26,6 +26,7 @@ import mimetypes
 import struct
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,7 @@ class QuestServer:
         self._state: dict[str, Any] | None = None
         self._state_time = 0.0
         self._message_times: list[float] = []
+        self._recovery_commands: deque[dict[str, Any]] = deque(maxlen=32)
         self._clients: set[asyncio.StreamWriter] = set()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -121,6 +123,13 @@ class QuestServer:
         with self._lock:
             self._message_times = [t for t in self._message_times if now - t < 2.0]
             return len(self._message_times) / 2.0
+
+    def recovery_commands(self) -> list[dict[str, Any]]:
+        """Drain UI commands on the simulation thread, in the order received."""
+        with self._lock:
+            commands = list(self._recovery_commands)
+            self._recovery_commands.clear()
+        return commands
 
     def client_count(self) -> int:
         """
@@ -232,6 +241,8 @@ class QuestServer:
             message = json.loads(raw)
         except ValueError:
             return
+        if not isinstance(message, dict):
+            return
         kind = message.get("type")
         if kind == "ping":
             # Answer on the network thread so the round trip excludes simulation stepping.
@@ -242,6 +253,24 @@ class QuestServer:
                 self._state = message
                 self._state_time = now
                 self._message_times.append(now)
+        elif kind == "recovery":
+            command = message.get("command")
+            if command == "open":
+                valid = isinstance(message.get("episode"), str)
+            else:
+                valid = isinstance(message.get("review"), str) and (
+                    command == "exit" or (command in ("seek", "takeover") and type(message.get("frame")) is int)
+                )
+            if valid:
+                with self._lock:
+                    # A fast slider drag only needs the most recent consecutive seek.
+                    pending = self._recovery_commands
+                    if command == "seek" and pending and pending[-1].get("command") == "seek" and (
+                        pending[-1].get("review") == message["review"]
+                    ):
+                        pending[-1] = message
+                    else:
+                        pending.append(message)
 
 
 async def _read_frame(reader: asyncio.StreamReader) -> tuple[int, bool, bytes]:

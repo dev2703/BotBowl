@@ -108,6 +108,25 @@ Useful flags for `record_quest.py`:
 | `--step_hz 20` | Environment steps per second. The default is real time, `1 / step_dt`, which is 20 for the Franka stack task. |
 | `--device cuda:0` | Simulate on the GPU pipeline. The default is `cpu`, which is faster for a single environment (see below). |
 
+## Rewind a failure and record a correction
+
+Start the Quest recorder with recovery enabled and connect through the same Quest port. Keep the Mission Control stream visible through passthrough.
+
+```bash
+uv run antioch service exec --stream -- python src/teleop/record_quest.py \
+    --task Isaac-Stack-Cube-Franka-IK-Rel-v0 \
+    --dataset_file datasets/quest/franka_stack.hdf5 --episode_recovery
+```
+
+1. Press **A** to record. A task termination, such as a cube falling, saves the failed attempt and opens review about one simulated second before the failure. Press **B** during an attempt to mark a failure yourself.
+2. Tilt the **thumbstick left or right** to select a restart point. The display shows the selected frame and its elapsed time, and Mission Control shows the scene at that frame. Use **up or down** to switch between failures. While the recorder is idle, click the stick to reopen the latest failure. Outside XR, drag the timeline or enter a frame number.
+3. Press **A**, or click **Restart & rerecord here** on the page, to restart at the selected frame. With a tracked Quest controller, recording starts immediately. If tracking is unavailable, press **A** after it returns. Release and re-grip to clutch, and match the trigger to the displayed gripper state before changing it. Press **B** in review to exit without restarting.
+4. Finish the task. A successful correction saves to the regular demonstration dataset. The original attempt stays in `<dataset>_failed.hdf5`. Download `<dataset>.corrections.jsonl` alongside the datasets to link each completed correction to its source episode and frame. Frame 0 is the initial scene, and frame N is the scene after N actions.
+
+Pass `--recovery_source datasets/quest/earlier_failed.hdf5` to open a previous recording from the same task. It also enables recovery. Keep the original dataset with the correction files so the source filenames in the lineage file remain resolvable.
+
+Recovery restores the recorded articulation and rigid-body positions and velocities. Isaac Lab starts a fresh episode at the checkpoint, so task counters and contact history start fresh. Task terminations and operator marks are the failure signals for this workflow.
+
 ## Performance
 
 These numbers come from an rtx-pro-6000 session in us-central, measured from Australia. Each `env.step` covers 5 physics steps of 10 ms, so real time is 20 steps per second.
