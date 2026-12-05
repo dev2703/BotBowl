@@ -53,6 +53,27 @@ layout:
   spacing_in: 5.6
   front_row_x_m: 0.20
 
+robot:
+  # The team's custom B601-RS with loop jaws and wrist/side cameras
+  # (assets/b601/README.md). Path is relative to the project root.
+  usd: assets/b601/b601.usdc
+  # Base on the table top at the bowler's end (-x), facing the pins (+x).
+  base_xy_m: [-0.25, 0.0]
+  yaw_deg: 0.0
+  # Start pose. Revolute joints in degrees (joint2 and joint3 run 0..180);
+  # gripper_joint1 is outward travel per jaw in metres, 0..0.0085.
+  # gripper_joint2 mirrors gripper_joint1 and is not driven.
+  joint_pos:
+    joint1: 0.0
+    joint2: 0.0
+    joint3: 0.0
+    joint4: 0.0
+    joint5: 0.0
+    joint6: 0.0
+    gripper_joint1: 0.0
+  # Drive gains come from the asset unless overridden in code.
+  self_collisions: false
+
 camera:
   eye_m: [-0.40, -0.55, 1.20]
   target_m: [0.26, 0.0, 0.83]

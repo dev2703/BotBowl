@@ -1,6 +1,6 @@
 """
-A tabletop bowling scene: a table and a formation of lathe-turned pins,
-configured by config/bowling_scene.yaml.
+A tabletop bowling scene: a table, a formation of lathe-turned pins and the
+team's B601-RS arm, configured by config/bowling_scene.yaml.
 
     antioch service exec -- python src/bowling_scene.py
     antioch service exec --stream -- python src/bowling_scene.py --seconds 600
@@ -8,8 +8,8 @@ configured by config/bowling_scene.yaml.
     python src/bowling_scene.py --write-pin assets/pin.usda   # local, no simulator
 
 Frame: the table is centred on the world origin, its top at the table's
-height. The ball (and later the arm) comes from -x, so the front row has the
-smaller x. Each pin's origin is the centre of its base.
+height. The arm stands at the bowler's end (-x) facing +x, so the front row
+of pins has the smaller x. Each pin's origin is the centre of its base.
 
 The pin is a surface of revolution built from the measured base diameter,
 belly and neck circumferences and height, written as a small USD file with
@@ -29,11 +29,12 @@ from typing import TYPE_CHECKING, Any
 import antioch
 
 if TYPE_CHECKING:
-    from isaaclab.assets import RigidObject
+    from isaaclab.assets import Articulation, RigidObject
     from isaaclab.scene import InteractiveScene
     from isaaclab.sim import SimulationContext
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "bowling_scene.yaml"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+CONFIG_PATH = PROJECT_ROOT / "config" / "bowling_scene.yaml"
 INCH = 0.0254
 
 logger = antioch.Logger("bowling")
@@ -260,25 +261,62 @@ def pin_names(config: dict[str, Any]) -> list[str]:
     return [f"pin_{index}" for index in range(sum(config["layout"]["rows"]))]
 
 
-def build_bowling_scene(config: dict[str, Any]) -> tuple[SimulationContext, InteractiveScene, list[RigidObject]]:
+def robot_joint_targets(config: dict[str, Any]) -> dict[str, float]:
     """
-    Bring up the table and pins on a ground plane, ready to step.
+    The arm's start pose in simulator units.
+
+    :param config: The scene configuration.
+    :return: Joint name to position: radians for revolute joints, metres for the gripper.
+    """
+
+    return {name: (value if name.startswith("gripper") else math.radians(value)) for name, value in config["robot"]["joint_pos"].items()}
+
+
+def anchor_robot_base(robot_prim_path: str, position: tuple[float, float, float], rotation_xyzw: tuple[float, float, float, float]) -> None:
+    """
+    Pin the arm's base to where it was placed rather than to the world origin.
+
+    The asset fixes base_link with ``joints/world_to_base``, which has no
+    body0, so its local frame 0 is the world frame and defaults to the
+    origin. Placed anywhere else, the solver would drag the base there.
+
+    :param robot_prim_path: The spawned robot's prim path.
+    :param position: The base's world position.
+    :param rotation_xyzw: The base's world orientation, XYZW.
+    """
+
+    from pxr import Gf, UsdPhysics
+
+    joint = UsdPhysics.FixedJoint.Get(antioch.stage(), f"{robot_prim_path}/joints/world_to_base")
+    if not joint:
+        raise RuntimeError(f"no world_to_base joint under {robot_prim_path}")
+    x, y, z, w = rotation_xyzw
+    joint.CreateLocalPos0Attr().Set(Gf.Vec3f(*position))
+    joint.CreateLocalRot0Attr().Set(Gf.Quatf(w, x, y, z))
+
+
+def build_bowling_scene(config: dict[str, Any]) -> tuple[SimulationContext, InteractiveScene, list[RigidObject], Articulation]:
+    """
+    Bring up the table, pins and arm on a ground plane, ready to step.
 
     Isaac Lab imports stay inside the body so this file is importable on a
     laptop with no simulator.
 
     :param config: The scene configuration.
-    :return: The simulation context, its scene, and the pins in layout order.
+    :return: The simulation context, its scene, the pins in layout order, and the arm.
     """
 
     import isaaclab.sim as sim_utils
-    from isaaclab.assets import AssetBaseCfg, RigidObjectCfg
+    from isaaclab.actuators import ImplicitActuatorCfg
+    from isaaclab.assets import ArticulationCfg, AssetBaseCfg, RigidObjectCfg
     from isaaclab.scene import InteractiveScene, InteractiveSceneCfg
     from isaaclab.sim import SimulationCfg, SimulationContext
     from isaaclab.utils import configclass
+    from isaaclab_physx.sim.schemas import PhysxArticulationRootPropertiesCfg
     from isaacsim.core.utils.viewports import set_camera_view
 
     table = config["table"]
+    robot = config["robot"]
     pin = config["pin"]
     table_size = tuple(table["size_m"])
 
@@ -323,12 +361,32 @@ def build_bowling_scene(config: dict[str, Any]) -> tuple[SimulationContext, Inte
             RigidObjectCfg(prim_path=f"{{ENV_REGEX_NS}}/Pins/{name}", spawn=pin_spawn, init_state=RigidObjectCfg.InitialStateCfg(pos=position)),
         )
 
+    yaw = math.radians(robot["yaw_deg"])
+    robot_pos = (robot["base_xy_m"][0], robot["base_xy_m"][1], table_size[2])
+    robot_rot = (0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0))
+    scene_cfg.robot = ArticulationCfg(
+        prim_path="{ENV_REGEX_NS}/Robot",
+        spawn=sim_utils.UsdFileCfg(
+            usd_path=str(PROJECT_ROOT / robot["usd"]),
+            articulation_props=PhysxArticulationRootPropertiesCfg(enabled_self_collisions=robot["self_collisions"]),
+        ),
+        init_state=ArticulationCfg.InitialStateCfg(pos=robot_pos, rot=robot_rot, joint_pos=robot_joint_targets(config)),
+        actuators={
+            # None keeps the asset's drive gains.
+            "arm": ImplicitActuatorCfg(joint_names_expr=["joint[1-6]"], stiffness=None, damping=None),
+            "gripper": ImplicitActuatorCfg(joint_names_expr=["gripper_joint1"], stiffness=None, damping=None),
+            # The second jaw mirrors the first through a PhysX mimic joint; no drive of its own.
+            "gripper_mimic": ImplicitActuatorCfg(joint_names_expr=["gripper_joint2"], stiffness=0.0, damping=0.0),
+        },
+    )
+
     simulation = SimulationContext(SimulationCfg(dt=1.0 / config["simulation"]["physics_hz"]))
     scene = InteractiveScene(scene_cfg)
+    anchor_robot_base("/World/envs/env_0/Robot", robot_pos, robot_rot)
     simulation.reset()
     camera = config["camera"]
     set_camera_view(eye=list(camera["eye_m"]), target=list(camera["target_m"]), camera_prim_path="/OmniverseKit_Persp")
-    return simulation, scene, [scene[name] for name in pin_names(config)]
+    return simulation, scene, [scene[name] for name in pin_names(config)], scene["robot"]
 
 
 def step(simulation: SimulationContext, scene: InteractiveScene) -> None:
@@ -360,16 +418,32 @@ def pin_tilt_deg(pin: RigidObject) -> float:
     return math.degrees(math.acos(up))
 
 
+def arm_pose_error_deg(robot: Articulation, config: dict[str, Any]) -> float:
+    """
+    Largest gap between the arm's revolute joints and their start pose.
+
+    :param robot: The arm.
+    :param config: The scene configuration.
+    :return: Largest absolute error, in degrees, over the revolute joints in the start pose.
+    """
+
+    positions = robot.data.joint_pos.torch[0]
+    targets = robot_joint_targets(config)
+    errors = [abs(float(positions[robot.joint_names.index(name)]) - target) for name, target in targets.items() if not name.startswith("gripper")]
+    return math.degrees(max(errors))
+
+
 @antioch.scenario(tags=["smoke", "bowling"])
 def pins_stand(run: antioch.ScenarioRun, seconds: float = antioch.param(2.0, ge=0.1, le=30.0, description="Simulated seconds to let the pins settle")) -> None:
     """
-    Set up the table and pins and verify every pin stays standing where it was placed.
+    Set up the table, pins and arm; verify every pin stays standing where it
+    was placed and the arm holds its start pose on its spot.
     """
 
     import numpy as np
 
     config = load_config()
-    simulation, scene, pins = build_bowling_scene(config)
+    simulation, scene, pins, robot = build_bowling_scene(config)
     # The first capture of a run returns a frame from before the scene was drawn.
     antioch.capture_viewport()
 
@@ -391,7 +465,15 @@ def pins_stand(run: antioch.ScenarioRun, seconds: float = antioch.param(2.0, ge=
         run.add_result(f"{name}_tilt_deg", round(tilt, 3))
         run.add_result(f"{name}_drift_mm", round(drift * 1000.0, 2))
 
+    pose_error = arm_pose_error_deg(robot, config)
+    base = [float(value) for value in robot.data.root_pos_w.torch[0]]
+    base_placed = (*config["robot"]["base_xy_m"], config["table"]["size_m"][2])
+    base_drift = math.dist(base, base_placed)
+    run.add_result("arm_pose_error_deg", round(pose_error, 3))
+    run.add_result("arm_base_drift_mm", round(base_drift * 1000.0, 2))
     run.add_result("review_frame", frame is not None)
+    run.check("the arm held its start pose", pose_error < 2.0, detail=f"largest revolute joint error {pose_error:.2f} deg")
+    run.check("the arm base stayed where it was placed", base_drift < 0.005, detail=f"base drift {base_drift * 1000.0:.1f} mm")
     run.check("every pin stayed upright", worst_tilt < 5.0, detail=f"worst tilt {worst_tilt:.2f} deg")
     run.check("every pin stayed on its spot", worst_drift < 0.01, detail=f"worst drift {worst_drift * 1000.0:.1f} mm")
 
@@ -413,7 +495,8 @@ def main() -> None:
         return
 
     antioch.start_simulation()
-    simulation, scene, pins = build_bowling_scene(config)
+    simulation, scene, pins, robot = build_bowling_scene(config)
+    print(f"arm joints: {robot.joint_names}")
 
     deadline = time.monotonic() + arguments.seconds
     steps = 0
@@ -424,6 +507,8 @@ def main() -> None:
     for name, pin in zip(pin_names(config), pins, strict=True):
         position = [round(float(value), 4) for value in pin.data.root_pos_w.torch[0]]
         print(f"{name}: position {position}, tilt {pin_tilt_deg(pin):.2f} deg")
+    base = [round(float(value), 4) for value in robot.data.root_pos_w.torch[0]]
+    print(f"arm base {base}, pose error {arm_pose_error_deg(robot, config):.2f} deg")
     print(f"stepped {steps} times over {arguments.seconds:g}s")
 
 
