@@ -6,6 +6,30 @@ The custom B601-RS is available as a fixed-base PhysX USD and a portable URDF. I
 
 For the Alloy hackathon, start with the [B601-RS pin pick-and-place proposal](docs/alloy-hackathon/README.md). It describes how to use side-camera video and hardware telemetry to find correction points, label task progress, and evaluate a policy update.
 
+## B601 button contact inference
+
+The contact policy uses the wrist and side cameras and seven measured joint angles to approach a red button. Dreamscale serves `clove-robotics/b601-button-pi05-contact-v1` at 15 Hz. A prediction on public take 009, frame 40 returned ten finite seven-axis targets. [Pinned Hugging Face checkpoint](https://huggingface.co/thehanazhang/b601-button-pi05-contact-v1/tree/ac422e07b0b7c3d625686468b228de441eefa906)
+
+From the repo root, with `uv` installed and a signed-in Dreamscale account, check the cloud connection:
+
+```sh
+./inference/connect-b601.command
+```
+
+On the calibrated B601-RS rig, stop Studio, start at the supported base with empty jaws and keep the physical stop in reach. Run **one** command in an interactive terminal:
+
+```sh
+# Run one supervised attempt (up to six action chunks)
+./inference/run-b601-contact.command
+
+# Run continuously, including after contact, until the operator stops it
+./inference/run-b601-continuous.command
+```
+
+Choose `left` or `right` as seen in the side camera. Press **Ctrl-C** to stop new targets, support the arm, then type `release` and press Enter to disable torque. [Rig setup, joint limits and release behavior](training/README.md#powered-approach-on-the-button-rig)
+
+In speed-limited offline replay, the contact model reached either button’s scoring region in **20/64** approaches, up from **3/64** for the parent. From midway between the buttons it left the gap in **26/32** replays, up from **10/32**. Physical contact with this checkpoint remains unverified. Raw targets averaged **13.6 mm below** the demonstrated press height. [Training, scoring method and flight paths](training/contact/README.md)
+
 ## Button pressing baseline
 
 The B601-RS button dataset contains 88 single-attempt episodes with both cameras and seven encoder angles. Take 010 supplies 32 training attempts and one miss reserved for review. Take 009 is the eight-episode holdout. The dataset is pinned at `datasets/button-press`. [Public dataset](https://huggingface.co/datasets/thehanazhang/b601-button-press-pi05/tree/7d36436053fc48d496fdac2ca55f3c7d2cf1b771) · [Train π0.5 on Modal B200](training/README.md)
@@ -68,8 +92,8 @@ The [Seeed Studio reBot Arm B601](https://www.seeedstudio.com/) is an open-sourc
 ### 1. Clone and Install Dependencies
 
 ```bash
-git clone https://github.com/dev2703/BotBowl.git
-cd BotBowl
+git clone https://github.com/dev2703/E-Slopper.git
+cd E-Slopper
 uv sync
 ```
 

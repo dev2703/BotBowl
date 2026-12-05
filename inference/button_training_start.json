@@ -1,0 +1,24 @@
+{
+  "dataset": "thehanazhang/b601-button-press-pi05",
+  "revision": "7d36436053fc48d496fdac2ca55f3c7d2cf1b771",
+  "unit": "degrees",
+  "method": "equal-weight mean of frame 0 across the 79 training episodes",
+  "joints": [
+    "J1",
+    "J2",
+    "J3",
+    "J4",
+    "J5",
+    "J6",
+    "gripper"
+  ],
+  "mean_deg": [
+    -3.4,
+    67.5,
+    55.1,
+    -17.6,
+    -8.4,
+    1.6,
+    54.3
+  ]
+}
